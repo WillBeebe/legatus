@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/WillBeebe/legatus"
@@ -62,7 +63,7 @@ Subcommands:
 
 Render flags:
   -out, -o <path>        Required output HTML file path.
-  -dir <path>            Optional directory of *.json report files (sorted lexically).
+  -dir <path>            Optional directory of regular *.json report files (sorted lexically).
   -stdin                 Also read one JSON report from standard input.
   -title <text>          Custom dashboard title.
   -dedupe <policy>       Duplicate handling: keep (default), first, or last.
@@ -70,7 +71,7 @@ Render flags:
   -self-report <path>    Write Legatus's own agent-report/v1 JSON summary to <path>.
 
 Validate flags:
-  -dir <path>            Optional directory of *.json report files (sorted lexically).
+  -dir <path>            Optional directory of regular *.json report files (sorted lexically).
   -stdin                 Also read one JSON report from standard input.
   -no-duplicates         Exit 1 if duplicate project reports are detected.
   -allow-empty           Allow zero inputs without failing.
@@ -155,8 +156,14 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	inputs, err := collectInputs(dirPath, fs.Args(), useStdin, stdin)
+	inputs, fileSources, err := collectInputs(dirPath, fs.Args(), useStdin, stdin)
 	if err != nil {
+		fmt.Fprintf(stderr, "legatus render: %v\n", err)
+		return exitError
+	}
+
+	// Reject aliases between outputs and collected inputs (or symlinks/dirs) before writing anything.
+	if err := validateOutputAliases(outPath, selfReportPath, dirPath, fileSources); err != nil {
 		fmt.Fprintf(stderr, "legatus render: %v\n", err)
 		return exitError
 	}
@@ -237,7 +244,7 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	inputs, err := collectInputs(dirPath, fs.Args(), useStdin, stdin)
+	inputs, _, err := collectInputs(dirPath, fs.Args(), useStdin, stdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "legatus validate: %v\n", err)
 		return exitError
@@ -248,7 +255,8 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	data := legatus.Ingest(inputs, legatus.Options{
-		Dedupe: legatus.DedupeKeep,
+		Dedupe:         legatus.DedupeKeep,
+		SkipFormatting: true,
 	})
 
 	failed := data.Counts.Invalid > 0 || (noDuplicates && data.Counts.Duplicates > 0)
@@ -293,25 +301,165 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func collectInputs(dirPath string, fileArgs []string, useStdin bool, stdin io.Reader) ([]legatus.Input, error) {
-	var paths []string
-	if strings.TrimSpace(dirPath) != "" {
-		dirFiles, err := legatus.CollectDirJSONFiles(dirPath)
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, dirFiles...)
-	}
-	paths = append(paths, fileArgs...)
+func collectInputs(dirPath string, fileArgs []string, useStdin bool, stdin io.Reader) ([]legatus.Input, []string, error) {
+	var inputs []legatus.Input
+	var fileSources []string
 
-	inputs := make([]legatus.Input, 0, len(paths)+1)
-	for _, p := range paths {
-		inputs = append(inputs, legatus.ReadFileInput(p, legatus.DefaultMaxInputBytes))
+	if strings.TrimSpace(dirPath) != "" {
+		dirInputs, err := legatus.ReadDirInputs(dirPath, legatus.DefaultMaxInputBytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, in := range dirInputs {
+			inputs = append(inputs, in)
+			fileSources = append(fileSources, in.Source)
+		}
+	}
+	for _, p := range fileArgs {
+		in := legatus.ReadFileInput(p, legatus.DefaultMaxInputBytes)
+		inputs = append(inputs, in)
+		fileSources = append(fileSources, p)
 	}
 	if useStdin {
 		inputs = append(inputs, legatus.ReadLimited(stdin, "<stdin>", legatus.DefaultMaxInputBytes))
 	}
-	return inputs, nil
+	return inputs, fileSources, nil
+}
+
+type namedPath struct {
+	label string
+	raw   string
+	canon string
+	info  os.FileInfo
+}
+
+func validateOutputAliases(outPath, selfReportPath, dirPath string, inputPaths []string) error {
+	outputs := []namedPath{}
+
+	addOutput := func(label, raw string) error {
+		if strings.TrimSpace(raw) == "" {
+			return nil
+		}
+		if err := ensureSafeOutputFile(label, raw); err != nil {
+			return err
+		}
+		np, err := resolveNamedPath(label, raw)
+		if err != nil {
+			return err
+		}
+		outputs = append(outputs, np)
+		return nil
+	}
+
+	if err := addOutput("-out", outPath); err != nil {
+		return err
+	}
+	if err := addOutput("-self-report", selfReportPath); err != nil {
+		return err
+	}
+
+	// Check outputs against each other (e.g. -out and -self-report pointing to the same file).
+	for i := 0; i < len(outputs); i++ {
+		for j := i + 1; j < len(outputs); j++ {
+			if pathsAlias(outputs[i], outputs[j]) {
+				return fmt.Errorf("output paths %s (%q) and %s (%q) refer to the same target", outputs[i].label, outputs[i].raw, outputs[j].label, outputs[j].raw)
+			}
+		}
+	}
+
+	// Check every output against -dir and every collected input path.
+	var protected []namedPath
+	if strings.TrimSpace(dirPath) != "" {
+		if np, err := resolveNamedPath("-dir", dirPath); err == nil {
+			protected = append(protected, np)
+		}
+	}
+	for _, inPath := range inputPaths {
+		if np, err := resolveNamedPath("input", inPath); err == nil {
+			protected = append(protected, np)
+		}
+	}
+
+	for _, out := range outputs {
+		for _, in := range protected {
+			if pathsAlias(out, in) {
+				return fmt.Errorf("output path %s (%q) aliases %s (%q); refusing to overwrite input", out.label, out.raw, in.label, in.raw)
+			}
+		}
+	}
+	return nil
+}
+
+func ensureSafeOutputFile(label, path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("inspect %s path %q: %w", label, path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to write %s to symlink %q", label, path)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s path %q is a directory", label, path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to write %s to non-regular file %q", label, path)
+	}
+	return nil
+}
+
+func resolveNamedPath(label, raw string) (namedPath, error) {
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return namedPath{}, fmt.Errorf("resolve %s path %q: %w", label, raw, err)
+	}
+	canon := canonicalizePath(abs)
+	info, _ := os.Stat(abs)
+	return namedPath{
+		label: label,
+		raw:   raw,
+		canon: canon,
+		info:  info,
+	}, nil
+}
+
+// canonicalizePath resolves symlinks along the deepest existing ancestor of abs
+// so relative paths, symlinked parent dirs, and existing targets compare accurately.
+func canonicalizePath(abs string) string {
+	clean := filepath.Clean(abs)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return filepath.Clean(resolved)
+	}
+	var tail []string
+	cur := clean
+	for {
+		parent := filepath.Dir(cur)
+		base := filepath.Base(cur)
+		if parent == cur {
+			return clean
+		}
+		tail = append([]string{base}, tail...)
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := append([]string{resolved}, tail...)
+			return filepath.Clean(filepath.Join(parts...))
+		}
+	}
+}
+
+func pathsAlias(a, b namedPath) bool {
+	if a.canon == b.canon {
+		return true
+	}
+	if a.info != nil && b.info != nil && os.SameFile(a.info, b.info) {
+		return true
+	}
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.EqualFold(a.canon, b.canon) {
+		return true
+	}
+	return false
 }
 
 func writeJSONLine(w io.Writer, v any) error {
@@ -321,6 +469,9 @@ func writeJSONLine(w io.Writer, v any) error {
 }
 
 func writeJSONFile(path string, v any) error {
+	if err := ensureSafeOutputFile("-self-report", path); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
@@ -339,10 +490,6 @@ func writeJSONFile(path string, v any) error {
 		}
 	}()
 	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
 		_ = tmp.Close()
 		return err
 	}

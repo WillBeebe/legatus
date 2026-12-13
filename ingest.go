@@ -8,17 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 // IngestFiles reads report JSON files from disk and builds a DashboardData model.
-// Missing or unreadable files are captured as InvalidReport entries (code read_error)
-// so healthy reports remain visible to the operator.
+// Missing, unreadable, symlinked, or non-regular files are captured as InvalidReport
+// entries so healthy reports remain visible to the operator.
 func IngestFiles(paths []string, opts Options) DashboardData {
 	cfg := opts.normalized()
 	inputs := make([]Input, 0, len(paths))
@@ -28,30 +30,109 @@ func IngestFiles(paths []string, opts Options) DashboardData {
 	return Ingest(inputs, cfg)
 }
 
-// CollectDirJSONFiles returns sorted paths to all *.json regular files directly inside dir.
+// CollectDirJSONFiles returns sorted paths to all regular *.json files directly
+// inside dir. Symbolic links, FIFOs, sockets, devices, and subdirectories are excluded.
 func CollectDirJSONFiles(dir string) ([]string, error) {
-	info, err := os.Stat(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, fmt.Errorf("stat directory %q: %w", dir, err)
+		return nil, fmt.Errorf("open directory %q: %w", dir, err)
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%q is not a directory", dir)
+	defer root.Close()
+
+	dirFile, err := root.Open(".")
+	if err != nil {
+		return nil, fmt.Errorf("open directory handle %q: %w", dir, err)
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
 	if err != nil {
 		return nil, fmt.Errorf("read directory %q: %w", dir, err)
 	}
-	var paths []string
+
+	var names []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.Type().IsDir() {
 			continue
 		}
-		if strings.EqualFold(filepath.Ext(e.Name()), ".json") {
-			paths = append(paths, filepath.Join(dir, e.Name()))
+		if !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
+			continue
 		}
+		if e.Type() != 0 && !e.Type().IsRegular() {
+			continue
+		}
+		fi, err := root.Lstat(e.Name())
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		names = append(names, e.Name())
 	}
-	sort.Strings(paths)
+	sort.Strings(names)
+
+	paths := make([]string, 0, len(names))
+	for _, name := range names {
+		paths = append(paths, filepath.Join(dir, name))
+	}
 	return paths, nil
+}
+
+// ReadDirInputs scans dir using an os.Root confinement handle, reading regular *.json
+// files without following symbolic links or opening special files (such as FIFOs).
+// Any *.json symlink or non-regular entry is rejected as an InvalidReport input
+// without opening or exposing its target contents.
+func ReadDirInputs(dir string, maxBytes int64) ([]Input, error) {
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxInputBytes
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open directory %q: %w", dir, err)
+	}
+	defer root.Close()
+
+	dirFile, err := root.Open(".")
+	if err != nil {
+		return nil, fmt.Errorf("open directory handle %q: %w", dir, err)
+	}
+	entries, err := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
+	if err != nil {
+		return nil, fmt.Errorf("read directory %q: %w", dir, err)
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].Name() < entries[j].Name()
+	})
+
+	cleanDir := filepath.Clean(dir)
+	inputs := make([]Input, 0, len(entries))
+	for _, e := range entries {
+		// Skip real subdirectories; symlinks to directories have ModeSymlink, not ModeDir.
+		if e.Type().IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.EqualFold(filepath.Ext(name), ".json") {
+			continue
+		}
+		source := filepath.Join(cleanDir, name)
+
+		// Reject symlinks and special files before attempting any open.
+		if e.Type() != 0 && !e.Type().IsRegular() {
+			inputs = append(inputs, Input{
+				Source: source,
+				Err:    validateRegularMode(e.Type()),
+			})
+			continue
+		}
+
+		data, err := openRegularInRoot(root, name, maxBytes)
+		if err != nil {
+			inputs = append(inputs, Input{Source: source, Err: err})
+			continue
+		}
+		inputs = append(inputs, Input{Source: source, Data: data})
+	}
+	return inputs, nil
 }
 
 // ReadLimited reads up to maxBytes+1 from r so callers can detect oversized streams.
@@ -66,36 +147,14 @@ func ReadLimited(r io.Reader, source string, maxBytes int64) Input {
 	return Input{Source: source, Data: data}
 }
 
-// ReadFileInput reads a single JSON report file from disk up to maxBytes,
-// capturing read errors or size-limit violations inside the returned Input.
+// ReadFileInput reads a single regular JSON report file from disk up to maxBytes
+// without following symlinks or opening special files (such as FIFOs/devices).
 func ReadFileInput(path string, maxBytes int64) Input {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxInputBytes
 	}
 	cleanPath := filepath.Clean(path)
-	info, err := os.Stat(path)
-	if err != nil {
-		return Input{Source: cleanPath, Err: err}
-	}
-	if info.IsDir() {
-		return Input{Source: cleanPath, Err: fmt.Errorf("path is a directory, expected a JSON report file")}
-	}
-	if info.Size() > maxBytes {
-		return Input{
-			Source: cleanPath,
-			Err: &sizeLimitError{
-				actual: info.Size(),
-				limit:  maxBytes,
-			},
-		}
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return Input{Source: cleanPath, Err: err}
-	}
-	defer f.Close()
-
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	data, err := openRegularFile(path, maxBytes)
 	if err != nil {
 		return Input{Source: cleanPath, Err: err}
 	}
@@ -111,13 +170,41 @@ func (e *sizeLimitError) Error() string {
 	return fmt.Sprintf("input exceeds maximum allowed size (%d bytes > %d bytes limit)", e.actual, e.limit)
 }
 
-// ParseReport parses and validates a single agent-report/v1 JSON payload.
-// It returns the validated Report, its parsed result map, any non-standard
-// top-level keys, and an error classifying any schema/format violation.
+type unsafeFileError struct {
+	reason string
+}
+
+func (e *unsafeFileError) Error() string {
+	return e.reason
+}
+
+// ParseReport parses and validates a single agent-report/v1 JSON payload using
+// DefaultMaxJSONDepth. It rejects invalid UTF-8, repeated JSON object keys at
+// any nesting level, excessive nesting depth, trailing tokens, and schema errors.
 func ParseReport(data []byte) (Report, map[string]any, []string, InvalidCode, error) {
+	return ParseReportWithDepth(data, DefaultMaxJSONDepth)
+}
+
+// ParseReportWithDepth parses and validates a single agent-report/v1 JSON payload
+// with an explicit maximum JSON nesting depth.
+func ParseReportWithDepth(data []byte, maxDepth int) (Report, map[string]any, []string, InvalidCode, error) {
+	if maxDepth <= 0 {
+		maxDepth = DefaultMaxJSONDepth
+	}
+	if !utf8.Valid(data) {
+		return Report{}, nil, nil, InvalidCodeInvalidUTF8, errors.New("input contains invalid UTF-8 bytes")
+	}
+
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
 		return Report{}, nil, nil, InvalidCodeEmpty, errors.New("input is empty")
+	}
+	if hasUnpairedSurrogateEscape(trimmed) {
+		return Report{}, nil, nil, InvalidCodeInvalidUTF8, errors.New("input contains unpaired UTF-16 surrogate escape")
+	}
+
+	if code, err := validateStrictJSON(trimmed, maxDepth); err != nil {
+		return Report{}, nil, nil, code, err
 	}
 
 	var top map[string]json.RawMessage
@@ -132,14 +219,6 @@ func ParseReport(data []byte) (Report, map[string]any, []string, InvalidCode, er
 	}
 	if top == nil {
 		return Report{}, nil, nil, InvalidCodeInvalidJSON, errors.New("top-level JSON value must be an object, got null")
-	}
-	// Ensure no trailing non-whitespace tokens follow the root JSON object.
-	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return Report{}, nil, nil, InvalidCodeTrailingData, errors.New("unexpected trailing JSON data after root object")
-		}
-		return Report{}, nil, nil, InvalidCodeTrailingData, fmt.Errorf("unexpected trailing data after root JSON object: %w", err)
 	}
 
 	// Required field: schema
@@ -232,6 +311,188 @@ func ParseReport(data []byte) (Report, map[string]any, []string, InvalidCode, er
 	return rep, resultMap, extraKeys, "", nil
 }
 
+type jsonFrame struct {
+	kind          byte // '{' or '['
+	expectKey     bool
+	keys          map[string]struct{}
+	reservedLower map[string]string
+}
+
+func isReservedEnvelopeKey(lower string) bool {
+	switch lower {
+	case "schema", "project", "status", "summary", "result":
+		return true
+	default:
+		return false
+	}
+}
+
+// validateStrictJSON performs a single streaming token pass before map decoding to
+// enforce root-object structure, bounded nesting depth, zero repeated object keys
+// at every depth (plus case-variant collisions on top-level envelope keys), and
+// zero trailing tokens.
+func validateStrictJSON(trimmed []byte, maxDepth int) (InvalidCode, error) {
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+
+	firstTok, err := dec.Token()
+	if err != nil {
+		return InvalidCodeInvalidJSON, fmt.Errorf("malformed JSON: %w", err)
+	}
+	delim, ok := firstTok.(json.Delim)
+	if !ok || delim != '{' {
+		return InvalidCodeInvalidJSON, errors.New("top-level JSON value must be an object")
+	}
+
+	stack := []jsonFrame{
+		{
+			kind:          '{',
+			expectKey:     true,
+			keys:          make(map[string]struct{}),
+			reservedLower: make(map[string]string),
+		},
+	}
+
+	for len(stack) > 0 {
+		tok, err := dec.Token()
+		if err != nil {
+			return InvalidCodeInvalidJSON, fmt.Errorf("malformed JSON: %w", err)
+		}
+
+		top := &stack[len(stack)-1]
+		if d, isDelim := tok.(json.Delim); isDelim {
+			switch d {
+			case '{':
+				if top.kind == '{' && top.expectKey {
+					return InvalidCodeInvalidJSON, errors.New("malformed JSON: unexpected '{' where object key expected")
+				}
+				if len(stack)+1 > maxDepth {
+					return InvalidCodeTooDeep, fmt.Errorf("JSON nesting depth exceeds maximum allowed depth (%d)", maxDepth)
+				}
+				stack = append(stack, jsonFrame{
+					kind:      '{',
+					expectKey: true,
+					keys:      make(map[string]struct{}),
+				})
+			case '[':
+				if top.kind == '{' && top.expectKey {
+					return InvalidCodeInvalidJSON, errors.New("malformed JSON: unexpected '[' where object key expected")
+				}
+				if len(stack)+1 > maxDepth {
+					return InvalidCodeTooDeep, fmt.Errorf("JSON nesting depth exceeds maximum allowed depth (%d)", maxDepth)
+				}
+				stack = append(stack, jsonFrame{kind: '['})
+			case '}':
+				if top.kind != '{' || !top.expectKey {
+					return InvalidCodeInvalidJSON, errors.New("malformed JSON: unexpected '}'")
+				}
+				stack = stack[:len(stack)-1]
+				if len(stack) > 0 && stack[len(stack)-1].kind == '{' {
+					stack[len(stack)-1].expectKey = true
+				}
+			case ']':
+				if top.kind != '[' {
+					return InvalidCodeInvalidJSON, errors.New("malformed JSON: unexpected ']'")
+				}
+				stack = stack[:len(stack)-1]
+				if len(stack) > 0 && stack[len(stack)-1].kind == '{' {
+					stack[len(stack)-1].expectKey = true
+				}
+			}
+			continue
+		}
+
+		if top.kind == '{' {
+			if top.expectKey {
+				key, isStr := tok.(string)
+				if !isStr {
+					return InvalidCodeInvalidJSON, errors.New("malformed JSON: object key must be a string")
+				}
+				if _, dup := top.keys[key]; dup {
+					return InvalidCodeDuplicateKey, fmt.Errorf("duplicate JSON object key %q", key)
+				}
+				top.keys[key] = struct{}{}
+				if len(stack) == 1 {
+					lower := strings.ToLower(key)
+					if isReservedEnvelopeKey(lower) {
+						if prev, exists := top.reservedLower[lower]; exists && prev != key {
+							return InvalidCodeDuplicateKey, fmt.Errorf("ambiguous case-variant top-level key %q conflicts with %q", key, prev)
+						}
+						top.reservedLower[lower] = key
+					}
+				}
+				top.expectKey = false
+			} else {
+				// Scalar value for current key.
+				top.expectKey = true
+			}
+		}
+	}
+
+	// Ensure no trailing tokens follow the root JSON object.
+	if _, err := dec.Token(); err != io.EOF {
+		if err == nil {
+			return InvalidCodeTrailingData, errors.New("unexpected trailing JSON data after root object")
+		}
+		return InvalidCodeTrailingData, fmt.Errorf("unexpected trailing data after root JSON object: %w", err)
+	}
+	return "", nil
+}
+
+// hasUnpairedSurrogateEscape detects lone UTF-16 surrogate escapes (\uD800-\uDFFF)
+// inside JSON string literals, which encoding/json would otherwise silently turn into U+FFFD.
+func hasUnpairedSurrogateEscape(data []byte) bool {
+	inString := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if !inString {
+			if c == '"' {
+				inString = true
+			}
+			continue
+		}
+		if c == '"' {
+			inString = false
+			continue
+		}
+		if c != '\\' {
+			continue
+		}
+		if i+1 >= len(data) {
+			return false
+		}
+		next := data[i+1]
+		if next != 'u' {
+			i++
+			continue
+		}
+		if i+6 > len(data) {
+			return false
+		}
+		v, err := strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
+		if err != nil {
+			i++
+			continue
+		}
+		i += 5
+		if v >= 0xD800 && v <= 0xDBFF {
+			// High surrogate must be immediately followed by a valid low surrogate \uDC00-\uDFFF.
+			if i+6 >= len(data) || data[i+1] != '\\' || data[i+2] != 'u' {
+				return true
+			}
+			low, err := strconv.ParseUint(string(data[i+3:i+7]), 16, 16)
+			if err != nil || low < 0xDC00 || low > 0xDFFF {
+				return true
+			}
+			i += 6
+		} else if v >= 0xDC00 && v <= 0xDFFF {
+			// Lone low surrogate.
+			return true
+		}
+	}
+	return false
+}
+
 func decodeStrictString(raw json.RawMessage, dst *string) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '"' {
@@ -261,7 +522,8 @@ func decodeResultObject(raw json.RawMessage) (map[string]any, error) {
 }
 
 // Ingest validates a slice of raw Inputs, computes provenance digests, detects
-// duplicates, applies the configured DedupePolicy, and returns a complete DashboardData.
+// duplicates relative to the retained report under the configured DedupePolicy,
+// and returns a complete DashboardData.
 func Ingest(inputs []Input, opts Options) DashboardData {
 	cfg := opts.normalized()
 	nowUTC := cfg.Now().UTC().Format(time.RFC3339)
@@ -279,10 +541,16 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		if in.Err != nil {
 			code := InvalidCodeReadError
 			var sizeErr *sizeLimitError
+			var unsafeErr *unsafeFileError
 			var sizeBytes int64
-			if errors.As(in.Err, &sizeErr) {
+			switch {
+			case errors.As(in.Err, &sizeErr):
 				code = InvalidCodeTooLarge
 				sizeBytes = sizeErr.actual
+			case errors.As(in.Err, &unsafeErr):
+				code = InvalidCodeUnsafeFile
+			case errors.Is(in.Err, fs.ErrPermission):
+				code = InvalidCodeReadError
 			}
 			invalid = append(invalid, InvalidReport{
 				Provenance: Provenance{
@@ -310,15 +578,18 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 					SizeBytes:  sizeBytes,
 					IngestedAt: nowUTC,
 				},
-				Code:       InvalidCodeTooLarge,
-				Message:    fmt.Sprintf("input exceeds maximum allowed size (%d bytes > %d bytes limit)", sizeBytes, cfg.MaxInputBytes),
-				RawSnippet: safeSnippet(in.Data),
+				Code:    InvalidCodeTooLarge,
+				Message: fmt.Sprintf("input exceeds maximum allowed size (%d bytes > %d bytes limit)", sizeBytes, cfg.MaxInputBytes),
 			})
 			continue
 		}
 
-		rep, resultMap, extraKeys, errCode, err := ParseReport(in.Data)
+		rep, resultMap, extraKeys, errCode, err := ParseReportWithDepth(in.Data, cfg.MaxJSONDepth)
 		if err != nil {
+			snippet := ""
+			if !cfg.SkipFormatting {
+				snippet = safeSnippet(in.Data)
+			}
 			invalid = append(invalid, InvalidReport{
 				Provenance: Provenance{
 					Source:     source,
@@ -329,7 +600,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 				},
 				Code:       errCode,
 				Message:    err.Error(),
-				RawSnippet: safeSnippet(in.Data),
+				RawSnippet: snippet,
 			})
 			continue
 		}
@@ -338,11 +609,24 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		canonSum := sha256.Sum256(canonBytes)
 		canonHex := hex.EncodeToString(canonSum[:])
 
-		prettyResult, _ := json.MarshalIndent(resultMap, "", "  ")
-		fields := extractEvidenceFields(resultMap)
-		preview := fields
-		if len(preview) > maxPreviewFields {
-			preview = preview[:maxPreviewFields]
+		var (
+			prettyResult string
+			fields       []EvidenceField
+			preview      []EvidenceField
+			searchIndex  string
+		)
+		if !cfg.SkipFormatting {
+			prettyResult = formatJSONBytesBounded(rep.Result, cfg.MaxPrettyBytes)
+			fieldPrettyCap := cfg.MaxPrettyBytes
+			if fieldPrettyCap > DefaultMaxFieldPrettyBytes {
+				fieldPrettyCap = DefaultMaxFieldPrettyBytes
+			}
+			fields = extractEvidenceFields(resultMap, fieldPrettyCap)
+			preview = fields
+			if len(preview) > maxPreviewFields {
+				preview = preview[:maxPreviewFields]
+			}
+			searchIndex = buildSearchIndex(rep, source, fields)
 		}
 
 		normProject := strings.ToLower(strings.TrimSpace(rep.Project))
@@ -359,51 +643,18 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 			NormalizedProject: normProject,
 			EvidenceFields:    fields,
 			PreviewFields:     preview,
-			ResultPrettyJSON:  string(prettyResult),
+			ResultPrettyJSON:  prettyResult,
 			ResultKeyCount:    len(resultMap),
 			ExtraTopKeys:      extraKeys,
-			SearchIndex:       buildSearchIndex(rep, source, fields),
+			SearchIndex:       searchIndex,
 		}
 		allValid = append(allValid, ingested)
 	}
 
-	// Detect duplicates across all valid reports in ingestion order.
-	type firstSeen struct {
-		sliceIdx     int
-		inputIndex   int
-		source       string
-		canonicalSHA string
-	}
-	seenByProject := make(map[string]firstSeen)
-	var exactDupes, conflictDupes int
+	displayed, skipped, exactDupes, conflictDupes := resolveDuplicates(allValid, cfg.Dedupe)
 
-	for i := range allValid {
-		key := allValid[i].NormalizedProject
-		if prev, exists := seenByProject[key]; exists {
-			allValid[prev.sliceIdx].HasLaterDuplicate = true
-			allValid[i].DuplicateOfIndex = prev.inputIndex
-			allValid[i].DuplicateOfSource = prev.source
-			if allValid[i].Provenance.CanonicalSHA256 == prev.canonicalSHA {
-				allValid[i].DuplicateKind = DuplicateExact
-				exactDupes++
-			} else {
-				allValid[i].DuplicateKind = DuplicateConflict
-				conflictDupes++
-			}
-		} else {
-			seenByProject[key] = firstSeen{
-				sliceIdx:     i,
-				inputIndex:   allValid[i].Provenance.InputIndex,
-				source:       allValid[i].Provenance.Source,
-				canonicalSHA: allValid[i].Provenance.CanonicalSHA256,
-			}
-		}
-	}
-
-	displayed, skipped := applyDedupePolicy(allValid, cfg.Dedupe)
-
-	// Build deterministic project list and tallies from displayed reports.
-	projectSet := make(map[string]struct{}, len(seenByProject))
+	// Build deterministic unique project list.
+	projectSet := make(map[string]struct{}, len(allValid))
 	for _, r := range allValid {
 		projectSet[r.NormalizedProject] = struct{}{}
 	}
@@ -453,44 +704,33 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 	}
 }
 
-func applyDedupePolicy(allValid []IngestedReport, policy DedupePolicy) ([]IngestedReport, []SkippedDuplicate) {
-	switch policy {
-	case DedupeFirst:
-		displayed := make([]IngestedReport, 0, len(allValid))
-		var skipped []SkippedDuplicate
-		retainedByProject := make(map[string]IngestedReport)
-		for _, r := range allValid {
-			if retained, exists := retainedByProject[r.NormalizedProject]; exists {
-				skipped = append(skipped, SkippedDuplicate{
-					Project:         r.Report.Project,
-					Status:          r.Report.Status,
-					Provenance:      r.Provenance,
-					DuplicateKind:   r.DuplicateKind,
-					RetainedIndex:   retained.Provenance.InputIndex,
-					RetainedSource:  retained.Provenance.Source,
-					DedupePolicyHit: DedupeFirst,
-				})
-				continue
-			}
-			retainedByProject[r.NormalizedProject] = r
-			displayed = append(displayed, r)
-		}
-		return displayed, skipped
+// resolveDuplicates classifies duplicates consistently relative to each project's
+// retained anchor report under policy (first report for keep/first, last report for last).
+func resolveDuplicates(allValid []IngestedReport, policy DedupePolicy) ([]IngestedReport, []SkippedDuplicate, int, int) {
+	if len(allValid) == 0 {
+		return allValid, nil, 0, 0
+	}
 
+	switch policy {
 	case DedupeLast:
-		lastIndexByProject := make(map[string]int)
+		lastIdxByProject := make(map[string]int, len(allValid))
 		for i, r := range allValid {
-			lastIndexByProject[r.NormalizedProject] = i
+			lastIdxByProject[r.NormalizedProject] = i
 		}
-		displayed := make([]IngestedReport, 0, len(lastIndexByProject))
+		displayed := make([]IngestedReport, 0, len(lastIdxByProject))
 		var skipped []SkippedDuplicate
+		var exactDupes, conflictDupes int
+
 		for i, r := range allValid {
-			lastIdx := lastIndexByProject[r.NormalizedProject]
-			if i != lastIdx {
-				retained := allValid[lastIdx]
+			anchorIdx := lastIdxByProject[r.NormalizedProject]
+			if i != anchorIdx {
+				retained := allValid[anchorIdx]
 				kind := DuplicateConflict
 				if r.Provenance.CanonicalSHA256 == retained.Provenance.CanonicalSHA256 {
 					kind = DuplicateExact
+					exactDupes++
+				} else {
+					conflictDupes++
 				}
 				skipped = append(skipped, SkippedDuplicate{
 					Project:         r.Report.Project,
@@ -503,14 +743,70 @@ func applyDedupePolicy(allValid []IngestedReport, policy DedupePolicy) ([]Ingest
 				})
 				continue
 			}
-			// Retained last entry is no longer marked as an active duplicate card.
+			r.DuplicateKind = DuplicateNone
+			r.DuplicateOfIndex = 0
+			r.DuplicateOfSource = ""
 			r.HasLaterDuplicate = false
 			displayed = append(displayed, r)
 		}
-		return displayed, skipped
+		return displayed, skipped, exactDupes, conflictDupes
+
+	case DedupeFirst:
+		firstIdxByProject := make(map[string]int, len(allValid))
+		displayed := make([]IngestedReport, 0, len(allValid))
+		var skipped []SkippedDuplicate
+		var exactDupes, conflictDupes int
+
+		for i, r := range allValid {
+			if anchorIdx, exists := firstIdxByProject[r.NormalizedProject]; exists {
+				retained := allValid[anchorIdx]
+				kind := DuplicateConflict
+				if r.Provenance.CanonicalSHA256 == retained.Provenance.CanonicalSHA256 {
+					kind = DuplicateExact
+					exactDupes++
+				} else {
+					conflictDupes++
+				}
+				skipped = append(skipped, SkippedDuplicate{
+					Project:         r.Report.Project,
+					Status:          r.Report.Status,
+					Provenance:      r.Provenance,
+					DuplicateKind:   kind,
+					RetainedIndex:   retained.Provenance.InputIndex,
+					RetainedSource:  retained.Provenance.Source,
+					DedupePolicyHit: DedupeFirst,
+				})
+				continue
+			}
+			firstIdxByProject[r.NormalizedProject] = i
+			displayed = append(displayed, r)
+		}
+		return displayed, skipped, exactDupes, conflictDupes
 
 	default:
-		return allValid, nil
+		// DedupeKeep: retain all valid reports and annotate duplicates relative to the first seen per project.
+		firstIdxByProject := make(map[string]int, len(allValid))
+		var exactDupes, conflictDupes int
+
+		for i := range allValid {
+			key := allValid[i].NormalizedProject
+			if anchorIdx, exists := firstIdxByProject[key]; exists {
+				anchor := &allValid[anchorIdx]
+				anchor.HasLaterDuplicate = true
+				allValid[i].DuplicateOfIndex = anchor.Provenance.InputIndex
+				allValid[i].DuplicateOfSource = anchor.Provenance.Source
+				if allValid[i].Provenance.CanonicalSHA256 == anchor.Provenance.CanonicalSHA256 {
+					allValid[i].DuplicateKind = DuplicateExact
+					exactDupes++
+				} else {
+					allValid[i].DuplicateKind = DuplicateConflict
+					conflictDupes++
+				}
+			} else {
+				firstIdxByProject[key] = i
+			}
+		}
+		return allValid, nil, exactDupes, conflictDupes
 	}
 }
 
@@ -530,7 +826,7 @@ func computeFleetStatus(c Counts) FleetStatus {
 	return FleetOK
 }
 
-func extractEvidenceFields(result map[string]any) []EvidenceField {
+func extractEvidenceFields(result map[string]any, maxFieldPrettyBytes int) []EvidenceField {
 	if len(result) == 0 {
 		return nil
 	}
@@ -555,20 +851,132 @@ func extractEvidenceFields(result map[string]any) []EvidenceField {
 		case string:
 			fields = append(fields, EvidenceField{Key: k, Value: typed, SummaryVal: truncateRunes(typed, 48)})
 		default:
-			pretty, err := json.MarshalIndent(typed, "", "  ")
+			compact, err := json.Marshal(typed)
+			var formatted string
 			if err != nil {
-				pretty = []byte(fmt.Sprintf("%v", typed))
+				formatted = fmt.Sprintf("%v", typed)
+			} else {
+				formatted = formatJSONBytesBounded(compact, maxFieldPrettyBytes)
 			}
-			summary := summarizeComplex(typed)
 			fields = append(fields, EvidenceField{
 				Key:        k,
-				Value:      string(pretty),
+				Value:      formatted,
 				IsComplex:  true,
-				SummaryVal: summary,
+				SummaryVal: summarizeComplex(typed),
 			})
 		}
 	}
 	return fields
+}
+
+// formatJSONBytesBounded pretty-prints compact JSON using two-space indentation
+// while capping formatted output to maxPrettyBytes; if indentation would exceed
+// maxPrettyBytes, it aborts immediately and falls back to compact JSON.
+func formatJSONBytesBounded(compact []byte, maxPrettyBytes int) string {
+	if maxPrettyBytes <= 0 || len(compact) > maxPrettyBytes {
+		return string(compact)
+	}
+	var out bytes.Buffer
+	grow := len(compact) * 2
+	if grow > maxPrettyBytes {
+		grow = maxPrettyBytes
+	}
+	out.Grow(grow)
+
+	inString := false
+	escaped := false
+	depth := 0
+
+	writeIndent := func(d int) bool {
+		if out.Len()+1+d*2 > maxPrettyBytes {
+			return false
+		}
+		out.WriteByte('\n')
+		for i := 0; i < d; i++ {
+			out.WriteString("  ")
+		}
+		return true
+	}
+
+	for i := 0; i < len(compact); i++ {
+		c := compact[i]
+		if inString {
+			if out.Len()+1 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteByte(c)
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+
+		switch c {
+		case '"':
+			if out.Len()+1 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteByte(c)
+			inString = true
+		case '{', '[':
+			closing := byte('}')
+			if c == '[' {
+				closing = ']'
+			}
+			if i+1 < len(compact) && compact[i+1] == closing {
+				if out.Len()+2 > maxPrettyBytes {
+					return string(compact)
+				}
+				out.WriteByte(c)
+				out.WriteByte(closing)
+				i++
+				continue
+			}
+			if out.Len()+1 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteByte(c)
+			depth++
+			if !writeIndent(depth) {
+				return string(compact)
+			}
+		case '}', ']':
+			depth--
+			if depth < 0 {
+				return string(compact)
+			}
+			if !writeIndent(depth) {
+				return string(compact)
+			}
+			if out.Len()+1 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteByte(c)
+		case ',':
+			if out.Len()+1 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteByte(c)
+			if !writeIndent(depth) {
+				return string(compact)
+			}
+		case ':':
+			if out.Len()+2 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteString(": ")
+		default:
+			if out.Len()+1 > maxPrettyBytes {
+				return string(compact)
+			}
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
 }
 
 func summarizeComplex(v any) string {

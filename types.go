@@ -23,6 +23,18 @@ const (
 	// accidental memory exhaustion on untrusted inputs (10 MiB).
 	DefaultMaxInputBytes int64 = 10 << 20
 
+	// DefaultMaxJSONDepth caps nested JSON objects/arrays during strict parsing
+	// to prevent pathological indentation and stack/memory amplification.
+	DefaultMaxJSONDepth = 32
+
+	// DefaultMaxPrettyBytes caps indented JSON evidence output per report before
+	// falling back to compact JSON.
+	DefaultMaxPrettyBytes = 16 << 10
+
+	// DefaultMaxFieldPrettyBytes caps indented JSON output for an individual
+	// complex top-level evidence field before falling back to compact JSON.
+	DefaultMaxFieldPrettyBytes = 4 << 10
+
 	// maxSnippetBytes caps raw excerpts stored for invalid input diagnostics.
 	maxSnippetBytes = 512
 
@@ -135,10 +147,13 @@ type Input struct {
 
 // Options configures report ingestion and dashboard generation.
 type Options struct {
-	Title         string
-	Dedupe        DedupePolicy
-	MaxInputBytes int64
-	Now           func() time.Time
+	Title          string
+	Dedupe         DedupePolicy
+	MaxInputBytes  int64
+	MaxJSONDepth   int
+	MaxPrettyBytes int
+	SkipFormatting bool
+	Now            func() time.Time
 }
 
 func (o Options) normalized() Options {
@@ -151,6 +166,12 @@ func (o Options) normalized() Options {
 	}
 	if out.MaxInputBytes <= 0 {
 		out.MaxInputBytes = DefaultMaxInputBytes
+	}
+	if out.MaxJSONDepth <= 0 {
+		out.MaxJSONDepth = DefaultMaxJSONDepth
+	}
+	if out.MaxPrettyBytes <= 0 {
+		out.MaxPrettyBytes = DefaultMaxPrettyBytes
 	}
 	if out.Now == nil {
 		out.Now = time.Now
@@ -243,7 +264,11 @@ type InvalidCode string
 
 const (
 	InvalidCodeReadError     InvalidCode = "read_error"
+	InvalidCodeUnsafeFile    InvalidCode = "unsafe_file"
 	InvalidCodeTooLarge      InvalidCode = "too_large"
+	InvalidCodeTooDeep       InvalidCode = "max_depth_exceeded"
+	InvalidCodeInvalidUTF8   InvalidCode = "invalid_utf8"
+	InvalidCodeDuplicateKey  InvalidCode = "duplicate_key"
 	InvalidCodeEmpty         InvalidCode = "empty_input"
 	InvalidCodeInvalidJSON   InvalidCode = "invalid_json"
 	InvalidCodeTrailingData  InvalidCode = "trailing_data"

@@ -116,11 +116,16 @@ func RenderHTMLBytes(data DashboardData) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// RenderHTMLFile renders DashboardData to a user-specified file path atomically.
-// The destination directory must already exist; partial files are not left behind on error.
+// RenderHTMLFile renders DashboardData to a user-specified file path atomically
+// with owner-only permissions (0600, preserving os.CreateTemp defaults).
+// The destination directory must already exist, symlinks and directories are
+// refused as output targets, and partial files are not left behind on error.
 func RenderHTMLFile(path string, data DashboardData) ([]byte, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, fmt.Errorf("output path must not be empty")
+	}
+	if err := checkOutputTargetSafe(path); err != nil {
+		return nil, err
 	}
 	htmlBytes, err := RenderHTMLBytes(data)
 	if err != nil {
@@ -144,10 +149,6 @@ func RenderHTMLFile(path string, data DashboardData) ([]byte, error) {
 		_ = tmp.Close()
 		return nil, fmt.Errorf("write temp file: %w", err)
 	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("chmod temp file: %w", err)
-	}
 	if err := tmp.Close(); err != nil {
 		return nil, fmt.Errorf("close temp file: %w", err)
 	}
@@ -156,4 +157,24 @@ func RenderHTMLFile(path string, data DashboardData) ([]byte, error) {
 	}
 	cleanup = false
 	return htmlBytes, nil
+}
+
+func checkOutputTargetSafe(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("inspect output path %q: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to write output to symlink %q", path)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("output path %q is a directory", path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to write output to non-regular file %q", path)
+	}
+	return nil
 }
