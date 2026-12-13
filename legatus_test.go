@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -442,5 +444,273 @@ func TestRenderHTMLFileErrors(t *testing.T) {
 	missingDir := filepath.Join(t.TempDir(), "does-not-exist", "dash.html")
 	if _, err := RenderHTMLFile(missingDir, data); err == nil {
 		t.Fatalf("expected error for nonexistent output parent directory")
+	}
+}
+
+func TestRegressionFinding1_RejectSymlinksAndFIFOsInDirAndFileScan(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix symlink/FIFO regression test")
+	}
+
+	outsideDir := t.TempDir()
+	outsideSecret := filepath.Join(outsideDir, "secret-outside.json")
+	secretContent := []byte(`{"schema":"agent-report/v1","project":"secret-proj","status":"ok","summary":"SHOULD_NEVER_APPEAR","result":{"token":"TOP_SECRET_123"}}`)
+	if err := os.WriteFile(outsideSecret, secretContent, 0o600); err != nil {
+		t.Fatalf("write outside secret: %v", err)
+	}
+	outsideInvalid := filepath.Join(outsideDir, "secret-raw.txt")
+	if err := os.WriteFile(outsideInvalid, []byte("PRIVATE_EXCERPT_DO_NOT_LEAK"), 0o600); err != nil {
+		t.Fatalf("write outside invalid: %v", err)
+	}
+
+	scanDir := t.TempDir()
+	goodPath := filepath.Join(scanDir, "01-good.json")
+	if err := os.WriteFile(goodPath, []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"Healthy local report.","result":{"ok":true}}`), 0o600); err != nil {
+		t.Fatalf("write good report: %v", err)
+	}
+	linkValid := filepath.Join(scanDir, "02-link-valid.json")
+	if err := os.Symlink(outsideSecret, linkValid); err != nil {
+		t.Fatalf("symlink valid: %v", err)
+	}
+	linkInvalid := filepath.Join(scanDir, "03-link-invalid.json")
+	if err := os.Symlink(outsideInvalid, linkInvalid); err != nil {
+		t.Fatalf("symlink invalid: %v", err)
+	}
+	fifoPath := filepath.Join(scanDir, "04-pipe.json")
+	if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+
+	// CollectDirJSONFiles must only return the regular file.
+	regularPaths, err := CollectDirJSONFiles(scanDir)
+	if err != nil {
+		t.Fatalf("CollectDirJSONFiles failed: %v", err)
+	}
+	if len(regularPaths) != 1 || filepath.Base(regularPaths[0]) != "01-good.json" {
+		t.Fatalf("expected only 01-good.json, got %v", regularPaths)
+	}
+
+	// ReadDirInputs must reject symlinks and idle FIFO promptly without hanging or leaking contents.
+	done := make(chan []Input, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		ins, err := ReadDirInputs(scanDir, DefaultMaxInputBytes)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		done <- ins
+	}()
+
+	var inputs []Input
+	select {
+	case err := <-errCh:
+		t.Fatalf("ReadDirInputs failed: %v", err)
+	case inputs = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("ReadDirInputs hung on idle FIFO")
+	}
+
+	data := Ingest(inputs, Options{Now: fixedClock})
+	if data.Counts.Valid != 1 || data.Counts.Invalid != 3 {
+		t.Fatalf("expected 1 valid and 3 unsafe invalid entries, got %+v", data.Counts)
+	}
+	for _, inv := range data.Invalid {
+		if inv.Code != InvalidCodeUnsafeFile {
+			t.Errorf("expected unsafe_file for %s, got %s (%s)", inv.Provenance.Source, inv.Code, inv.Message)
+		}
+		if inv.RawSnippet != "" {
+			t.Errorf("unsafe file %s must not expose raw snippet, got %q", inv.Provenance.Source, inv.RawSnippet)
+		}
+	}
+
+	htmlBytes, err := RenderHTMLBytes(data)
+	if err != nil {
+		t.Fatalf("RenderHTMLBytes: %v", err)
+	}
+	for _, leaked := range []string{"SHOULD_NEVER_APPEAR", "TOP_SECRET_123", "PRIVATE_EXCERPT_DO_NOT_LEAK"} {
+		if bytes.Contains(htmlBytes, []byte(leaked)) {
+			t.Errorf("rendered HTML leaked outside symlink content %q", leaked)
+		}
+	}
+
+	// Direct ReadFileInput on symlink and FIFO must also fail cleanly without opening/blocking.
+	for _, badPath := range []string{linkValid, fifoPath} {
+		in := ReadFileInput(badPath, DefaultMaxInputBytes)
+		if in.Err == nil {
+			t.Errorf("ReadFileInput(%s) expected error, got nil", badPath)
+		}
+		d := Ingest([]Input{in}, Options{Now: fixedClock})
+		if d.Counts.Invalid != 1 || d.Invalid[0].Code != InvalidCodeUnsafeFile {
+			t.Errorf("ReadFileInput(%s) expected unsafe_file, got %+v", badPath, d.Invalid)
+		}
+	}
+}
+
+func TestRegressionFinding2_RejectDuplicateKeysAndInvalidUTF8(t *testing.T) {
+	cases := []struct {
+		name     string
+		raw      []byte
+		wantCode InvalidCode
+	}{
+		{
+			name:     "duplicate top-level status hides error",
+			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"error","status":"ok","summary":"masked","result":{}}`),
+			wantCode: InvalidCodeDuplicateKey,
+		},
+		{
+			name:     "case-variant top-level envelope key",
+			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","Status":"error","status":"ok","summary":"ambiguous","result":{}}`),
+			wantCode: InvalidCodeDuplicateKey,
+		},
+		{
+			name:     "duplicate nested key inside result",
+			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"dup nested","result":{"a":1,"nested":{"k":true,"k":false}}}`),
+			wantCode: InvalidCodeDuplicateKey,
+		},
+		{
+			name:     "duplicate key in object inside array",
+			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"dup in array","result":{"items":[{"id":1,"id":2}]}}`),
+			wantCode: InvalidCodeDuplicateKey,
+		},
+		{
+			name:     "invalid UTF-8 bytes in summary",
+			raw:      append([]byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"bad `), append([]byte{0xff, 0xfe}, []byte(` utf8","result":{}}`)...)...),
+			wantCode: InvalidCodeInvalidUTF8,
+		},
+		{
+			name:     "unpaired high surrogate escape",
+			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"bad \uD800 surrogate","result":{}}`),
+			wantCode: InvalidCodeInvalidUTF8,
+		},
+		{
+			name:     "unpaired low surrogate escape",
+			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"bad \uDC00 surrogate","result":{}}`),
+			wantCode: InvalidCodeInvalidUTF8,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, code, err := ParseReport(tc.raw)
+			if err == nil {
+				t.Fatalf("expected rejection for %s, got nil", tc.name)
+			}
+			if code != tc.wantCode {
+				t.Fatalf("expected code %q, got %q (err=%v)", tc.wantCode, code, err)
+			}
+		})
+	}
+
+	// Valid UTF-16 surrogate pair (grinning face emoji) must still be accepted.
+	validPair := []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"Valid pair \uD83D\uDE00","result":{"ok":true}}`)
+	if _, _, _, code, err := ParseReport(validPair); err != nil {
+		t.Fatalf("valid surrogate pair unexpectedly rejected: code=%s err=%v", code, err)
+	}
+}
+
+func TestRegressionFinding3_DepthBoundsCompactFallbackAndSkipFormatting(t *testing.T) {
+	wrapNested := func(depth int) []byte {
+		var b strings.Builder
+		b.WriteString(`{"schema":"agent-report/v1","project":"deep","status":"ok","summary":"nested","result":{"a":`)
+		for i := 0; i < depth; i++ {
+			b.WriteByte('[')
+		}
+		b.WriteByte('0')
+		for i := 0; i < depth; i++ {
+			b.WriteByte(']')
+		}
+		b.WriteString(`}}`)
+		return []byte(b.String())
+	}
+
+	// 128 and 256 nested arrays must be rejected immediately by depth bound.
+	for _, depth := range []int{128, 256} {
+		raw := wrapNested(depth)
+		_, _, _, code, err := ParseReport(raw)
+		if err == nil || code != InvalidCodeTooDeep {
+			t.Fatalf("depth %d: expected %q, got code=%q err=%v", depth, InvalidCodeTooDeep, code, err)
+		}
+	}
+
+	// Within depth bound (e.g., 28 arrays) with a tight MaxPrettyBytes cap, formatting falls back to compact JSON.
+	withinDepth := wrapNested(28)
+	data := Ingest([]Input{{Source: "nested.json", Data: withinDepth}}, Options{
+		MaxPrettyBytes: 128,
+		Now:            fixedClock,
+	})
+	if data.Counts.Valid != 1 {
+		t.Fatalf("expected depth-28 report to be valid, invalid=%+v", data.Invalid)
+	}
+	if strings.Contains(data.Reports[0].ResultPrettyJSON, "\n") {
+		t.Fatalf("expected compact JSON fallback when indented size exceeds MaxPrettyBytes, got %q", data.Reports[0].ResultPrettyJSON)
+	}
+	if len(data.Reports[0].EvidenceFields) != 1 || strings.Contains(data.Reports[0].EvidenceFields[0].Value, "\n") {
+		t.Fatalf("expected compact field fallback, got %+v", data.Reports[0].EvidenceFields)
+	}
+
+	// SkipFormatting (used by validate) must skip all pretty-printing and evidence field building.
+	valData := Ingest([]Input{{Source: "nested.json", Data: withinDepth}}, Options{
+		SkipFormatting: true,
+		Now:            fixedClock,
+	})
+	if valData.Counts.Valid != 1 {
+		t.Fatalf("expected valid report in SkipFormatting mode")
+	}
+	if valData.Reports[0].ResultPrettyJSON != "" || len(valData.Reports[0].EvidenceFields) != 0 || valData.Reports[0].SearchIndex != "" {
+		t.Fatalf("SkipFormatting must omit pretty JSON, evidence fields, and search index")
+	}
+}
+
+func TestRegressionFinding5_RenderHTMLFilePreserves0600Permissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix file mode check")
+	}
+	outPath := filepath.Join(t.TempDir(), "private-dash.html")
+	data := Ingest(nil, Options{Now: fixedClock})
+	if _, err := RenderHTMLFile(outPath, data); err != nil {
+		t.Fatalf("RenderHTMLFile: %v", err)
+	}
+	info, err := os.Stat(outPath)
+	if err != nil {
+		t.Fatalf("Stat(%s): %v", outPath, err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("expected owner-only mode 0600, got %04o", perm)
+	}
+}
+
+func TestRegressionFinding6_DedupeLastCountsConsistentWithRetained(t *testing.T) {
+	f01, err := os.ReadFile(filepath.Join("fixtures", "01-arbiter-ok.json"))
+	if err != nil {
+		t.Fatalf("read 01: %v", err)
+	}
+	f04, err := os.ReadFile(filepath.Join("fixtures", "04-arbiter-collision.json"))
+	if err != nil {
+		t.Fatalf("read 04: %v", err)
+	}
+
+	inputs := []Input{
+		{Source: "01-arbiter-ok.json", Data: f01},
+		{Source: "04-first.json", Data: f04},
+		{Source: "04-second.json", Data: f04},
+	}
+
+	data := Ingest(inputs, Options{Dedupe: DedupeLast, Now: fixedClock})
+	if data.Counts.Valid != 3 || data.Counts.Displayed != 1 || data.Counts.Duplicates != 2 {
+		t.Fatalf("unexpected counts: %+v", data.Counts)
+	}
+	if data.Counts.ExactDuplicates != 1 || data.Counts.ConflictingDuplicates != 1 {
+		t.Fatalf("expected 1 exact and 1 conflict relative to retained #3, got exact=%d conflict=%d",
+			data.Counts.ExactDuplicates, data.Counts.ConflictingDuplicates)
+	}
+	if len(data.SkippedDuplicates) != 2 {
+		t.Fatalf("expected 2 skipped duplicates, got %d", len(data.SkippedDuplicates))
+	}
+	if data.SkippedDuplicates[0].DuplicateKind != DuplicateConflict || data.SkippedDuplicates[0].RetainedIndex != 3 {
+		t.Fatalf("expected skipped[0] conflict of #3, got %+v", data.SkippedDuplicates[0])
+	}
+	if data.SkippedDuplicates[1].DuplicateKind != DuplicateExact || data.SkippedDuplicates[1].RetainedIndex != 3 {
+		t.Fatalf("expected skipped[1] exact of #3, got %+v", data.SkippedDuplicates[1])
 	}
 }

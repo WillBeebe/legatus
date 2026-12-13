@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/WillBeebe/legatus"
 )
@@ -199,5 +202,152 @@ func TestCLIFailureExits(t *testing.T) {
 
 	if _, err := os.Stat(strictOut); !os.IsNotExist(err) {
 		t.Fatalf("strict mode must not write output file %s on rejection", strictOut)
+	}
+}
+
+func TestCLIRegressionFinding4_RejectOutputAndInputAliases(t *testing.T) {
+	tmp := t.TempDir()
+	inputPath := filepath.Join(tmp, "report.json")
+	original := []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"Keep me intact.","result":{"ok":true}}`)
+	if err := os.WriteFile(inputPath, original, 0o600); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+
+	t.Run("out equals self-report", func(t *testing.T) {
+		same := filepath.Join(tmp, "same-target")
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"render", "-out", same, "-self-report", same, inputPath}, strings.NewReader(""), &stdout, &stderr)
+		if code == exitOK {
+			t.Fatalf("expected failure when -out and -self-report point to same path")
+		}
+		if _, err := os.Stat(same); !os.IsNotExist(err) {
+			t.Fatalf("conflicting output target %s must not be created", same)
+		}
+	})
+
+	t.Run("out equals positional input", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"render", "-out", inputPath, inputPath}, strings.NewReader(""), &stdout, &stderr)
+		if code == exitOK {
+			t.Fatalf("expected failure when -out aliases input file")
+		}
+		got, err := os.ReadFile(inputPath)
+		if err != nil || !bytes.Equal(got, original) {
+			t.Fatalf("input file was modified on alias error")
+		}
+	})
+
+	t.Run("self-report equals scanned dir input", func(t *testing.T) {
+		outHTML := filepath.Join(tmp, "dash.html")
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"render", "-out", outHTML, "-self-report", inputPath, "-dir", tmp}, strings.NewReader(""), &stdout, &stderr)
+		if code == exitOK {
+			t.Fatalf("expected failure when -self-report aliases file inside -dir")
+		}
+		if _, err := os.Stat(outHTML); !os.IsNotExist(err) {
+			t.Fatalf("HTML output %s must not be written when -self-report aliases an input", outHTML)
+		}
+		got, err := os.ReadFile(inputPath)
+		if err != nil || !bytes.Equal(got, original) {
+			t.Fatalf("dir input file was modified on alias error")
+		}
+	})
+
+	if runtime.GOOS != "windows" {
+		t.Run("out is symlink", func(t *testing.T) {
+			victim := filepath.Join(tmp, "victim.txt")
+			if err := os.WriteFile(victim, []byte("DO_NOT_OVERWRITE"), 0o600); err != nil {
+				t.Fatalf("write victim: %v", err)
+			}
+			linkOut := filepath.Join(tmp, "link-out.html")
+			if err := os.Symlink(victim, linkOut); err != nil {
+				t.Fatalf("symlink: %v", err)
+			}
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"render", "-out", linkOut, inputPath}, strings.NewReader(""), &stdout, &stderr)
+			if code == exitOK {
+				t.Fatalf("expected failure when -out is a symlink")
+			}
+			got, _ := os.ReadFile(victim)
+			if string(got) != "DO_NOT_OVERWRITE" {
+				t.Fatalf("symlink victim was clobbered")
+			}
+		})
+	}
+}
+
+func TestCLIRegressionFinding5_OutputPermissions0600(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix permission check")
+	}
+	tmp := t.TempDir()
+	outHTML := filepath.Join(tmp, "dash.html")
+	selfRep := filepath.Join(tmp, "self.json")
+	validFile := filepath.Join("..", "..", "fixtures", "01-arbiter-ok.json")
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"render", "-out", outHTML, "-self-report", selfRep, validFile}, strings.NewReader(""), &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("render failed: %d stderr=%s", code, stderr.String())
+	}
+	for _, p := range []string{outHTML, selfRep} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("Stat(%s): %v", p, err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("%s expected mode 0600, got %04o", p, perm)
+		}
+	}
+}
+
+func TestCLIRegressionFindings1And2_StrictDirSymlinkFIFOAndDuplicateKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix symlink/FIFO CLI test")
+	}
+	scanDir := t.TempDir()
+	okFixture, err := filepath.Abs(filepath.Join("..", "..", "fixtures", "01-arbiter-ok.json"))
+	if err != nil {
+		t.Fatalf("abs fixture: %v", err)
+	}
+	if err := os.Symlink(okFixture, filepath.Join(scanDir, "link.json")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(scanDir, "pipe.json"), 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+
+	// validate -dir must fail quickly without hanging on the idle FIFO and must reject symlink.
+	done := make(chan int, 1)
+	var vOut, vErr bytes.Buffer
+	go func() {
+		done <- run([]string{"validate", "-dir", scanDir}, strings.NewReader(""), &vOut, &vErr)
+	}()
+	select {
+	case code := <-done:
+		if code != exitError {
+			t.Fatalf("validate -dir expected exit %d, got %d (out=%s err=%s)", exitError, code, vOut.String(), vErr.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("validate -dir hung on idle FIFO")
+	}
+
+	// render -strict -dir must reject symlink & FIFO without writing HTML.
+	strictHTML := filepath.Join(t.TempDir(), "strict.html")
+	var rOut, rErr bytes.Buffer
+	rCode := run([]string{"render", "-strict", "-out", strictHTML, "-dir", scanDir}, strings.NewReader(""), &rOut, &rErr)
+	if rCode != exitError {
+		t.Fatalf("render -strict -dir expected exit %d, got %d", exitError, rCode)
+	}
+	if _, err := os.Stat(strictHTML); !os.IsNotExist(err) {
+		t.Fatalf("strict mode must not write HTML on unsafe dir entries")
+	}
+
+	// validate -stdin with duplicate status keys ("error" then "ok") must fail!
+	dupStatus := `{"schema":"agent-report/v1","project":"arbiter","status":"error","status":"ok","summary":"masked","result":{}}`
+	var dOut, dErr bytes.Buffer
+	dCode := run([]string{"validate", "-stdin"}, strings.NewReader(dupStatus), &dOut, &dErr)
+	if dCode != exitError {
+		t.Fatalf("validate -stdin with duplicate status keys expected exit %d, got %d (out=%s)", exitError, dCode, dOut.String())
 	}
 }

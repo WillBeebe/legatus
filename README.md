@@ -11,7 +11,10 @@ It ingests one or more JSON reports conforming to the shared `agent-report/v1` s
 - **Contextual `html/template` escaping**: Zero `template.HTML`, `template.JS`, `template.CSS`, `template.URL`, or raw HTML interpolation anywhere in the codebase.
 - **Strict Content-Security-Policy**: Emits `<meta http-equiv="Content-Security-Policy">` with `default-src 'none'`, `base-uri 'none'`, `form-action 'none'`, and exact SHA-256 hashes computed over the static `<style>` and `<script>` blocks (verified to contain zero template expressions).
 - **Safe local filtering**: The embedded client-side filter operates exclusively via `data-*` attributes, `hidden`, `aria-pressed`, and `textContent` (zero `innerHTML`, `outerHTML`, `eval`, or `document.write`). All reports, provenance metadata, and expandable `<details>` evidence panels remain accessible even with JavaScript disabled.
-- **Defensive ingestion**: Enforces a default 10 MiB per-input size guard, strict JSON type validation, trailing-token rejection, and UTF-8 sanitization of diagnostic snippets.
+- **Defensive ingestion & file isolation**:
+  - Scans directories using Go's `os.OpenRoot` confinement and `Lstat` + `O_NOFOLLOW`/`O_NONBLOCK` + `fstat` verification, accepting regular files only and rejecting symlinks, FIFOs, sockets, and devices without opening them or leaking target excerpts.
+  - Enforces a default 10 MiB per-input size guard, strict UTF-8 & surrogate validation, recursive duplicate JSON object key rejection (including case-variant top-level envelope keys), maximum JSON nesting depth (default 32), trailing-token rejection, and bounded formatted JSON evidence with automatic compact fallback (skipped entirely during `validate`).
+  - Rejects aliases between `-out`, `-self-report`, `-dir`, and collected inputs (as well as symlink/directory output targets) before writing anything, and writes output files atomically with restrictive owner-only `0600` permissions.
 
 ## Shared Report Schema (`agent-report/v1`)
 
