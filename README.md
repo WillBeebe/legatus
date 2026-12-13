@@ -150,6 +150,8 @@ The following integrations are **not yet implemented** in Milestone 1 and repres
 3. **Comlink v3 Federated Multi-Host Rollups**: Aggregate signed status bundles across cross-host Comlink v3 peers with host-attributed provenance, peer trust status, and federation lag indicators while preserving offline verifiable snapshot export.
 4. **Cross-Project Artifact Linking**: Link operator diagnostics directly to local outputs from sibling ecosystem milestones (`arbiter` adjudications, `speculum` reproduction attestations, `vestigium` audit trails, `concordia` policy reconciliations, and `probatio` invariant checks).
 
-## Run the ecosystem demo
+## Ecosystem
 
-See the [local demo guide](docs/demo.md) for the ten-project dashboard and the [implementation plan](docs/roadmap.md) for project milestones and acceptance checks.
+[Run the local demo](docs/demo.md) to display reports from all ten projects in one dashboard.
+
+The [Nexum ecosystem roadmap](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md) covers signed agreements, encrypted calls with [Comlink](https://github.com/WillBeebe/comlink-client), and coordinated work with [Nectere](https://github.com/WillBeebe/nectere).
