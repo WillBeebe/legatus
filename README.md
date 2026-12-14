@@ -88,7 +88,7 @@ go run ./cmd/legatus render -strict -out /tmp/legatus-strict.html fixtures/*.jso
 Validate reports and emit an `agent-report/v1` JSON summary (exits `0` when all inputs are valid, `1` when invalid or unreadable, `2` on usage errors):
 
 ```bash
-go run ./cmd/legatus validate fixtures/01-arbiter-ok.json
+go run ./cmd/legatus validate fixtures/01-nexum-ok.json
 ```
 
 Validate with human-readable text output and reject duplicates:
@@ -148,10 +148,10 @@ The following integrations are **not yet implemented** in Milestone 1 and repres
 1. **Nexum v3 Proof & WorkReport Verification**: Ingest signed `nexum/v3` `WorkReport`, `EvidenceManifest`, and `ChildSwarmProofRollup` bundles directly, verifying cryptographic signatures, SHA-256 artifact digests, and witness quorum status inside the console.
 2. **Nectere Swarm & Two-Plane Board Snapshots**: Render live or exported Nectere swarm snapshots combining Two-Plane Board commitments, typed Blackboard contracts/hazards, active `TaskLease` ownership, and Accord tallies alongside per-project `agent-report/v1` outputs.
 3. **Comlink v3 Federated Multi-Host Rollups**: Aggregate signed status bundles across cross-host Comlink v3 peers with host-attributed provenance, peer trust status, and federation lag indicators while preserving offline verifiable snapshot export.
-4. **Cross-Project Artifact Linking**: Link operator diagnostics directly to local outputs from sibling ecosystem milestones (`arbiter` adjudications, `speculum` reproduction attestations, `vestigium` audit trails, `concordia` policy reconciliations, and `probatio` invariant checks).
+4. **Cross-Project Artifact Linking**: Link operator diagnostics directly to local outputs from sibling ecosystem milestones (Nexum appeals, `speculum` reproduction attestations, `vestigium` audit trails, `concordia` policy reconciliations, and `probatio` invariant checks).
 
 ## Ecosystem
 
-[Run the local demo](docs/demo.md) to display reports from all ten projects in one dashboard.
+[Run the local demo](docs/demo.md) to display reports from all nine projects in one dashboard.
 
 The [Nexum ecosystem roadmap](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md) covers signed agreements, encrypted calls with [Comlink](https://github.com/WillBeebe/comlink-client), and coordinated work with [Nectere](https://github.com/WillBeebe/nectere).

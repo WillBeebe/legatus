@@ -31,10 +31,10 @@ type DemoResult struct {
 func SyntheticDemoInputs() []Input {
 	return []Input{
 		{
-			Source: "synthetic/arbiter-ok.json",
+			Source: "synthetic/nexum-ok.json",
 			Data: []byte(`{
   "schema": "agent-report/v1",
-  "project": "arbiter",
+  "project": "nexum",
   "status": "ok",
   "summary": "Adjudicated 2 disputed handoffs with deterministic policy quorum.",
   "result": {
@@ -75,12 +75,12 @@ func SyntheticDemoInputs() []Input {
 }`),
 		},
 		{
-			Source: "synthetic/arbiter-collision.json",
+			Source: "synthetic/nexum-collision.json",
 			Data: []byte(`{
   "schema": "agent-report/v1",
-  "project": "arbiter",
+  "project": "nexum",
   "status": "attention",
-  "summary": "Second arbiter run flagged an appeal awaiting witness evidence.",
+  "summary": "Second Nexum run flagged an appeal awaiting witness evidence.",
   "result": {
     "cases_reviewed": 1,
     "pending_witness": true

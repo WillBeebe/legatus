@@ -98,17 +98,17 @@ func TestIngestDuplicatesAndDedupePolicies(t *testing.T) {
 	inputs := []Input{
 		{
 			Source: "a1.json",
-			Data:   []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"first","result":{"v":1}}`),
+			Data:   []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"first","result":{"v":1}}`),
 		},
 		{
 			// Whitespace/key order differs, canonical payload matches a1.json exactly.
 			Source: "a2-exact.json",
-			Data:   []byte(`{"result":{"v":1},"summary":"first","status":"ok","project":"arbiter","schema":"agent-report/v1"}`),
+			Data:   []byte(`{"result":{"v":1},"summary":"first","status":"ok","project":"nexum","schema":"agent-report/v1"}`),
 		},
 		{
 			// Same project (different casing) with conflicting payload.
 			Source: "a3-conflict.json",
-			Data:   []byte(`{"schema":"agent-report/v1","project":"Arbiter","status":"error","summary":"third","result":{"v":2}}`),
+			Data:   []byte(`{"schema":"agent-report/v1","project":"Nexum","status":"error","summary":"third","result":{"v":2}}`),
 		},
 		{
 			Source: "b1.json",
@@ -125,7 +125,7 @@ func TestIngestDuplicatesAndDedupePolicies(t *testing.T) {
 			t.Fatalf("unexpected duplicate counts: %+v", data.Counts)
 		}
 		if !data.Reports[0].HasLaterDuplicate {
-			t.Fatalf("expected first arbiter report to flag HasLaterDuplicate")
+			t.Fatalf("expected first nexum report to flag HasLaterDuplicate")
 		}
 		if data.Reports[1].DuplicateKind != DuplicateExact || data.Reports[1].DuplicateOfIndex != 1 {
 			t.Fatalf("expected input #2 to be exact duplicate of #1, got %+v", data.Reports[1])
@@ -465,7 +465,7 @@ func TestRegressionFinding1_RejectSymlinksAndFIFOsInDirAndFileScan(t *testing.T)
 
 	scanDir := t.TempDir()
 	goodPath := filepath.Join(scanDir, "01-good.json")
-	if err := os.WriteFile(goodPath, []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"Healthy local report.","result":{"ok":true}}`), 0o600); err != nil {
+	if err := os.WriteFile(goodPath, []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"Healthy local report.","result":{"ok":true}}`), 0o600); err != nil {
 		t.Fatalf("write good report: %v", err)
 	}
 	linkValid := filepath.Join(scanDir, "02-link-valid.json")
@@ -555,37 +555,37 @@ func TestRegressionFinding2_RejectDuplicateKeysAndInvalidUTF8(t *testing.T) {
 	}{
 		{
 			name:     "duplicate top-level status hides error",
-			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"error","status":"ok","summary":"masked","result":{}}`),
+			raw:      []byte(`{"schema":"agent-report/v1","project":"nexum","status":"error","status":"ok","summary":"masked","result":{}}`),
 			wantCode: InvalidCodeDuplicateKey,
 		},
 		{
 			name:     "case-variant top-level envelope key",
-			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","Status":"error","status":"ok","summary":"ambiguous","result":{}}`),
+			raw:      []byte(`{"schema":"agent-report/v1","project":"nexum","Status":"error","status":"ok","summary":"ambiguous","result":{}}`),
 			wantCode: InvalidCodeDuplicateKey,
 		},
 		{
 			name:     "duplicate nested key inside result",
-			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"dup nested","result":{"a":1,"nested":{"k":true,"k":false}}}`),
+			raw:      []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"dup nested","result":{"a":1,"nested":{"k":true,"k":false}}}`),
 			wantCode: InvalidCodeDuplicateKey,
 		},
 		{
 			name:     "duplicate key in object inside array",
-			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"dup in array","result":{"items":[{"id":1,"id":2}]}}`),
+			raw:      []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"dup in array","result":{"items":[{"id":1,"id":2}]}}`),
 			wantCode: InvalidCodeDuplicateKey,
 		},
 		{
 			name:     "invalid UTF-8 bytes in summary",
-			raw:      append([]byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"bad `), append([]byte{0xff, 0xfe}, []byte(` utf8","result":{}}`)...)...),
+			raw:      append([]byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"bad `), append([]byte{0xff, 0xfe}, []byte(` utf8","result":{}}`)...)...),
 			wantCode: InvalidCodeInvalidUTF8,
 		},
 		{
 			name:     "unpaired high surrogate escape",
-			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"bad \uD800 surrogate","result":{}}`),
+			raw:      []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"bad \uD800 surrogate","result":{}}`),
 			wantCode: InvalidCodeInvalidUTF8,
 		},
 		{
 			name:     "unpaired low surrogate escape",
-			raw:      []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"bad \uDC00 surrogate","result":{}}`),
+			raw:      []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"bad \uDC00 surrogate","result":{}}`),
 			wantCode: InvalidCodeInvalidUTF8,
 		},
 	}
@@ -603,7 +603,7 @@ func TestRegressionFinding2_RejectDuplicateKeysAndInvalidUTF8(t *testing.T) {
 	}
 
 	// Valid UTF-16 surrogate pair (grinning face emoji) must still be accepted.
-	validPair := []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"Valid pair \uD83D\uDE00","result":{"ok":true}}`)
+	validPair := []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"Valid pair \uD83D\uDE00","result":{"ok":true}}`)
 	if _, _, _, code, err := ParseReport(validPair); err != nil {
 		t.Fatalf("valid surrogate pair unexpectedly rejected: code=%s err=%v", code, err)
 	}
@@ -681,17 +681,17 @@ func TestRegressionFinding5_RenderHTMLFilePreserves0600Permissions(t *testing.T)
 }
 
 func TestRegressionFinding6_DedupeLastCountsConsistentWithRetained(t *testing.T) {
-	f01, err := os.ReadFile(filepath.Join("fixtures", "01-arbiter-ok.json"))
+	f01, err := os.ReadFile(filepath.Join("fixtures", "01-nexum-ok.json"))
 	if err != nil {
 		t.Fatalf("read 01: %v", err)
 	}
-	f04, err := os.ReadFile(filepath.Join("fixtures", "04-arbiter-collision.json"))
+	f04, err := os.ReadFile(filepath.Join("fixtures", "04-nexum-collision.json"))
 	if err != nil {
 		t.Fatalf("read 04: %v", err)
 	}
 
 	inputs := []Input{
-		{Source: "01-arbiter-ok.json", Data: f01},
+		{Source: "01-nexum-ok.json", Data: f01},
 		{Source: "04-first.json", Data: f04},
 		{Source: "04-second.json", Data: f04},
 	}

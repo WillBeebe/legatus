@@ -1,6 +1,6 @@
 {
   "schema": "agent-report/v1",
-  "project": "arbiter",
+  "project": "nexum",
   "status": "ok",
   "summary": "Adjudicated 3 disputed handoffs with deterministic policy quorum and zero overrides.",
   "result": {

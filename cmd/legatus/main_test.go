@@ -116,9 +116,9 @@ func TestCLIRenderEmptyState(t *testing.T) {
 }
 
 func TestCLIValidatePositiveAndNegative(t *testing.T) {
-	validFile := filepath.Join("..", "..", "fixtures", "01-arbiter-ok.json")
+	validFile := filepath.Join("..", "..", "fixtures", "01-nexum-ok.json")
 	invalidFile := filepath.Join("..", "..", "fixtures", "06-invalid-report.json")
-	dupFile := filepath.Join("..", "..", "fixtures", "04-arbiter-collision.json")
+	dupFile := filepath.Join("..", "..", "fixtures", "04-nexum-collision.json")
 
 	t.Run("valid json output", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
@@ -208,7 +208,7 @@ func TestCLIFailureExits(t *testing.T) {
 func TestCLIRegressionFinding4_RejectOutputAndInputAliases(t *testing.T) {
 	tmp := t.TempDir()
 	inputPath := filepath.Join(tmp, "report.json")
-	original := []byte(`{"schema":"agent-report/v1","project":"arbiter","status":"ok","summary":"Keep me intact.","result":{"ok":true}}`)
+	original := []byte(`{"schema":"agent-report/v1","project":"nexum","status":"ok","summary":"Keep me intact.","result":{"ok":true}}`)
 	if err := os.WriteFile(inputPath, original, 0o600); err != nil {
 		t.Fatalf("write input: %v", err)
 	}
@@ -283,7 +283,7 @@ func TestCLIRegressionFinding5_OutputPermissions0600(t *testing.T) {
 	tmp := t.TempDir()
 	outHTML := filepath.Join(tmp, "dash.html")
 	selfRep := filepath.Join(tmp, "self.json")
-	validFile := filepath.Join("..", "..", "fixtures", "01-arbiter-ok.json")
+	validFile := filepath.Join("..", "..", "fixtures", "01-nexum-ok.json")
 
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"render", "-out", outHTML, "-self-report", selfRep, validFile}, strings.NewReader(""), &stdout, &stderr)
@@ -306,7 +306,7 @@ func TestCLIRegressionFindings1And2_StrictDirSymlinkFIFOAndDuplicateKey(t *testi
 		t.Skip("unix symlink/FIFO CLI test")
 	}
 	scanDir := t.TempDir()
-	okFixture, err := filepath.Abs(filepath.Join("..", "..", "fixtures", "01-arbiter-ok.json"))
+	okFixture, err := filepath.Abs(filepath.Join("..", "..", "fixtures", "01-nexum-ok.json"))
 	if err != nil {
 		t.Fatalf("abs fixture: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestCLIRegressionFindings1And2_StrictDirSymlinkFIFOAndDuplicateKey(t *testi
 	}
 
 	// validate -stdin with duplicate status keys ("error" then "ok") must fail!
-	dupStatus := `{"schema":"agent-report/v1","project":"arbiter","status":"error","status":"ok","summary":"masked","result":{}}`
+	dupStatus := `{"schema":"agent-report/v1","project":"nexum","status":"error","status":"ok","summary":"masked","result":{}}`
 	var dOut, dErr bytes.Buffer
 	dCode := run([]string{"validate", "-stdin"}, strings.NewReader(dupStatus), &dOut, &dErr)
 	if dCode != exitError {
