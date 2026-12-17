@@ -1,4 +1,21 @@
-# Legatus
+<p align="center">
+  <img src="site/logo.svg" width="72" height="72" alt="Legatus" />
+</p>
+
+<h1 align="center">Legatus</h1>
+
+<p align="center">
+  <strong>Every report on one local page.</strong><br />
+  Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.
+</p>
+
+<p align="center">
+  <a href="site/agents.md">Agent Brief</a> ·
+  <a href="#working-commands">Commands</a> ·
+  <a href="docs/demo.md">Demo</a> ·
+  <a href="docs/roadmap.md">Roadmap</a> ·
+  <a href="https://catena.fyi">Catena</a>
+</p>
 
 **Legatus** (`github.com/WillBeebe/legatus`) is an experimental, standalone Go 1.26 library and CLI that provides an offline local operator console for the WillBeebe agent ecosystem.
 
@@ -155,3 +172,7 @@ The following integrations are **not yet implemented** in Milestone 1 and repres
 [Run the local demo](docs/demo.md) to display reports from all nine projects in one dashboard.
 
 The [Nexum ecosystem roadmap](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md) covers signed agreements, encrypted calls with [Comlink](https://github.com/WillBeebe/comlink-client), and coordinated work with [Nectere](https://github.com/WillBeebe/nectere).
+
+## Website
+
+The static site for Legatus lives in [site/](site/) and has no dependencies. Check it with `python3 site/build.py --check`, or run `python3 site/build.py` and serve `site/dist`. To deploy, set the Vercel root directory to `site`.

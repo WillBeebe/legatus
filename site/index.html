@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f8f9fc" media="(prefers-color-scheme: light)">
+<title>Legatus — Every report on one local page</title>
+<meta name="description" content="Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.">
+<link rel="canonical" href="https://catena.fyi/legatus/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://catena.fyi/legatus/">
+<meta property="og:title" content="Legatus — Every report on one local page">
+<meta property="og:description" content="Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.">
+<meta property="og:image" content="https://catena.fyi/legatus/favicon.png">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="icon" type="image/png" href="./favicon.png" sizes="128x128">
+<link rel="icon" href="./favicon.ico" sizes="any">
+<link rel="stylesheet" href="./style.css">
+<script src="./site.js" defer></script>
+</head>
+<body>
+<div class="site" data-page="lead" data-name="Legatus" data-default="page" style="--accent-l:#b33a1e;--accent-d:#ff927a;--second-l:#0a7362;--second-d:#59d7b3">
+<a href="#main" class="skip">Skip to content</a>
+<header><div class="wrap top">
+<a class="brand" href="#reports" aria-label="Legatus home">
+<svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36" fill="none" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"><path class="mk-a" d="m7 9 11 9 11-9"/><path class="mk-b" d="m7 19 11 9 11-9"/></svg>legatus</a>
+<nav class="primary" aria-label="Legatus">
+  <a href="#reports">Reports</a><a href="#inspector">Inspector</a><a href="#guide">Guide</a>
+</nav>
+<nav class="network" aria-label="Ecosystem"><a href="https://catena.fyi/" target="_blank" rel="noopener">Catena ↗</a><a href="https://nexum.fyi/" target="_blank" rel="noopener">Nexum ↗</a><a href="https://comlink.fyi/" target="_blank" rel="noopener">Comlink ↗</a><a href="https://nectere.fyi/" target="_blank" rel="noopener">Nectere ↗</a><a href="https://github.com/WillBeebe/legatus" target="_blank" rel="noopener">GitHub ↗</a></nav>
+<a class="action" data-brief href="./agents.md"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1"/></svg>Copy setup brief</a>
+</div></header>
+<div class="wrap shell">
+<div role="status" class="copy-status"></div>
+<textarea id="agent-instructions" class="brief-field" hidden readonly aria-label="Setup brief"># Try Legatus locally
+
+Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.
+
+- Source: https://github.com/WillBeebe/legatus
+- Collection: https://catena.fyi (Catena, infrastructure for verifiable multi-agent cooperation)
+
+## Get Legatus
+
+Use Git and Go 1.26 or newer. Legatus uses only the standard library and works offline.
+
+```sh
+git clone https://github.com/WillBeebe/legatus.git
+cd legatus
+```
+
+## Run the demo
+
+The demo runs in memory against built-in fixtures, checks HTML escaping on the rendered page and prints its own `agent-report/v1` object.
+
+```sh
+go run ./cmd/legatus demo
+```
+
+## Render a page
+
+Render the fixtures into one standalone file. Add `-strict` to fail without writing HTML if any input is invalid.
+
+```sh
+go run ./cmd/legatus render -out /tmp/legatus-dashboard.html fixtures/*.json
+```
+
+## Limits
+
+A Legatus page is a local summary. Verify signed evidence separately before relying on any result it displays.
+</textarea>
+<noscript><p>Read the walkthrough below or <a href="./agents.md">open the setup brief</a>. The interactive checks need JavaScript.</p></noscript>
+<main id="main" tabindex="-1">
+<section class="view" id="reports" aria-label="Reports">
+  <div class="eyebrow lead">Go library &amp; CLI &nbsp; / &nbsp; agent-report/v1</div>
+  <h1 tabindex="-1">Every report on one local page.</h1>
+  <p class="deck">Legatus collects <code>agent-report/v1</code> files from across the ecosystem and renders one offline HTML page. It records where each report came from and keeps a bad input from hiding the healthy ones.</p>
+  <div class="panel">
+    <div class="bar between">
+      <span><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true"><path d="M5 6v8m2 0h3q5 0 5-5V6"/><circle cx="5" cy="4" r="2"/><circle cx="15" cy="4" r="2"/><circle cx="5" cy="16" r="2"/></svg>Render the fixtures</span>
+      <span class="sub">legatus <span class="path">/ render</span></span>
+    </div>
+    <div class="map" data-active="page">
+      <svg class="lines" viewBox="0 0 1000 320" preserveAspectRatio="none" fill="none" stroke="currentColor" aria-hidden="true">
+<g class="branch c-accent" data-branch="ok">
+<path d="M 0 160 C 156 120 185 98 378 58 M 622 58 C 815 18 844 200 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 124 185 94 378 58 M 622 58 C 815 22 844 196 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 128 185 90 378 58 M 622 58 C 815 26 844 192 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 132 185 86 378 58 M 622 58 C 815 30 844 188 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 136 185 82 378 58 M 622 58 C 815 34 844 184 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 140 185 78 378 58 M 622 58 C 815 38 844 180 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 144 185 74 378 58 M 622 58 C 815 42 844 176 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 148 185 70 378 58 M 622 58 C 815 46 844 172 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 152 185 66 378 58 M 622 58 C 815 50 844 168 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 156 185 62 378 58 M 622 58 C 815 54 844 164 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 160 185 58 378 58 M 622 58 C 815 58 844 160 1000 160" stroke-opacity=".82"/>
+<path d="M 0 160 C 156 164 185 54 378 58 M 622 58 C 815 62 844 156 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 168 185 50 378 58 M 622 58 C 815 66 844 152 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 172 185 46 378 58 M 622 58 C 815 70 844 148 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 176 185 42 378 58 M 622 58 C 815 74 844 144 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 180 185 38 378 58 M 622 58 C 815 78 844 140 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 184 185 34 378 58 M 622 58 C 815 82 844 136 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 188 185 30 378 58 M 622 58 C 815 86 844 132 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 192 185 26 378 58 M 622 58 C 815 90 844 128 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 196 185 22 378 58 M 622 58 C 815 94 844 124 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 200 185 18 378 58 M 622 58 C 815 98 844 120 1000 160" stroke-opacity=".28"/>
+</g>
+<g class="branch c-warm" data-branch="attention">
+<path d="M 0 160 C 156 120 185 200 378 160 M 622 160 C 815 120 844 200 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 124 185 196 378 160 M 622 160 C 815 124 844 196 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 128 185 192 378 160 M 622 160 C 815 128 844 192 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 132 185 188 378 160 M 622 160 C 815 132 844 188 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 136 185 184 378 160 M 622 160 C 815 136 844 184 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 140 185 180 378 160 M 622 160 C 815 140 844 180 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 144 185 176 378 160 M 622 160 C 815 144 844 176 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 148 185 172 378 160 M 622 160 C 815 148 844 172 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 152 185 168 378 160 M 622 160 C 815 152 844 168 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 156 185 164 378 160 M 622 160 C 815 156 844 164 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 160 185 160 378 160 M 622 160 C 815 160 844 160 1000 160" stroke-opacity=".82"/>
+<path d="M 0 160 C 156 164 185 156 378 160 M 622 160 C 815 164 844 156 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 168 185 152 378 160 M 622 160 C 815 168 844 152 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 172 185 148 378 160 M 622 160 C 815 172 844 148 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 176 185 144 378 160 M 622 160 C 815 176 844 144 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 180 185 140 378 160 M 622 160 C 815 180 844 140 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 184 185 136 378 160 M 622 160 C 815 184 844 136 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 188 185 132 378 160 M 622 160 C 815 188 844 132 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 192 185 128 378 160 M 622 160 C 815 192 844 128 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 196 185 124 378 160 M 622 160 C 815 196 844 124 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 200 185 120 378 160 M 622 160 C 815 200 844 120 1000 160" stroke-opacity=".28"/>
+</g>
+<g class="branch c-warm" data-branch="error">
+<path d="M 0 160 C 156 120 185 302 378 262 M 622 262 C 815 222 844 200 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 124 185 298 378 262 M 622 262 C 815 226 844 196 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 128 185 294 378 262 M 622 262 C 815 230 844 192 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 132 185 290 378 262 M 622 262 C 815 234 844 188 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 136 185 286 378 262 M 622 262 C 815 238 844 184 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 140 185 282 378 262 M 622 262 C 815 242 844 180 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 144 185 278 378 262 M 622 262 C 815 246 844 176 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 148 185 274 378 262 M 622 262 C 815 250 844 172 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 152 185 270 378 262 M 622 262 C 815 254 844 168 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 156 185 266 378 262 M 622 262 C 815 258 844 164 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 160 185 262 378 262 M 622 262 C 815 262 844 160 1000 160" stroke-opacity=".82"/>
+<path d="M 0 160 C 156 164 185 258 378 262 M 622 262 C 815 266 844 156 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 168 185 254 378 262 M 622 262 C 815 270 844 152 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 172 185 250 378 262 M 622 262 C 815 274 844 148 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 176 185 246 378 262 M 622 262 C 815 278 844 144 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 180 185 242 378 262 M 622 262 C 815 282 844 140 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 184 185 238 378 262 M 622 262 C 815 286 844 136 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 188 185 234 378 262 M 622 262 C 815 290 844 132 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 192 185 230 378 262 M 622 262 C 815 294 844 128 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 196 185 226 378 262 M 622 262 C 815 298 844 124 1000 160" stroke-opacity=".28"/>
+<path d="M 0 160 C 156 200 185 222 378 262 M 622 262 C 815 302 844 120 1000 160" stroke-opacity=".28"/>
+</g>
+</svg>
+      <a href="#reports/inputs" class="hub start t-accent" data-node="inputs">
+        <span class="emblem"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 3h11l6 6v20H8zM19 3v6h6M12 16h9M12 21h9"/></svg></span>
+        <span class="name">Report files<small>6 fixtures</small></span></a>
+      <div class="checks"><a href="#reports/ok" data-node="ok" class="t-ok"><svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>ok<small>Healthy</small></span></a><a href="#reports/attention" data-node="attention" class="t-warn"><svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="4 4"/><path d="M12 8v5m0 3v.1"/></svg><span>attention<small>Needs a look</small></span></a><a href="#reports/error" data-node="error" class="t-warn"><svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="4 4"/><path d="M12 8v5m0 3v.1"/></svg><span>error · invalid<small>Isolated</small></span></a></div>
+      <a href="#reports/page" class="hub end t-ok" data-node="page">
+        <span class="emblem"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="24" height="22" rx="2"/><path d="M4 11h24M9 16h6M9 21h10M22 16v6"/></svg></span>
+        <span class="name">One page<small>Offline HTML</small></span></a>
+    </div>
+    <div class="outcome between"><div role="status"><p data-caption="inputs"><strong>Six files, one schema.</strong> Every tool prints one agent-report/v1 object: schema, project, status, summary and result.</p><p data-caption="ok"><strong>Healthy reports stay visible.</strong> A report with status ok shows its summary, its provenance and an expandable evidence panel.</p><p data-caption="attention"><strong>Attention is its own status.</strong> A tool that finished but found something worth a look says attention, not error.</p><p data-caption="error"><strong>Bad inputs are isolated, never hidden.</strong> An error report, a project collision, an untrusted payload and a malformed file each get their own row.</p><p data-caption="page" class="is-default"><strong>One self-contained page.</strong> All CSS and filter code is inline. No fonts, scripts, images or network calls.</p></div>
+      <a class="more inspect-link" href="#inspector/page">Inspect evidence →</a>
+    </div>
+  </div>
+  <div class="foot between"><a href="https://github.com/WillBeebe/legatus/blob/main/docs/demo.md" target="_blank" rel="noopener">View the nine-project demo ↗</a><a href="#guide">Run it locally →</a></div>
+  <div class="features"><div><h3>Provenance on every row</h3><p>Source path, SHA-256 digest, byte size and ingestion time are recorded for each input, so a report can be traced back to its file.</p></div><div><h3>Safe with untrusted input</h3><p>Strict UTF-8, duplicate-key rejection, a nesting limit and contextual escaping. The fixtures include an XSS payload on purpose.</p></div><div><h3>Nothing to phone home</h3><p>Standard library only. Zero network calls and zero external assets, in the tool and in the page it writes.</p></div></div>
+</section>
+
+<section class="view" id="inspector" aria-label="Inspector">
+  <h1 tabindex="-1">Inspect the reports.</h1>
+  <p class="deck">See how each status is handled and what the page refuses to load. Change a byte in the report to see its digest move.</p>
+  <div class="panel">
+    <div class="bar between"><span class="eyebrow">Render the fixtures</span><span class="sub">Example records · fixtures</span></div>
+    <div class="split">
+      <nav class="timeline interactive" aria-label="Evidence records"><a href="#inspector/inputs" data-step="inputs"><i></i><span>Report files<small>6 fixtures</small></span></a><a href="#inspector/ok" data-step="ok"><i></i><span>ok<small>Healthy</small></span></a><a href="#inspector/attention" data-step="attention"><i></i><span>attention<small>Needs a look</small></span></a><a href="#inspector/error" data-step="error"><i></i><span>error · invalid<small>Isolated</small></span></a><a href="#inspector/page" data-step="page"><i></i><span>One page<small>Offline HTML</small></span></a></nav>
+      <div class="reading">
+        <div aria-live="polite">
+        <article data-record="inputs" class="t-accent">
+          <div class="between"><span class="eyebrow">Record 01 / 05</span>
+            <span class="status">6 fixtures</span></div>
+          <h2>Six files, one schema</h2><p>Legatus records each input’s source path, SHA-256 digest, byte size and ingestion time. It accepts regular files only and rejects symlinks, FIFOs, sockets and devices without opening them.</p>
+          <dl><dt>Command</dt><dd>legatus render -dir fixtures</dd><dt>Per-input limit</dt><dd>10 MiB</dd></dl>
+          
+          <div class="artifact" data-size="125" data-digest="2b1055885886124070167ccdeb224c316847f9eb39b67891b4a6d5e4d45fea0c">
+            <label for="bytes-legatus-inputs">Output · report</label>
+            <textarea id="bytes-legatus-inputs" rows="3" spellcheck="false" maxlength="2048">{&quot;schema&quot;:&quot;agent-report/v1&quot;,&quot;project&quot;:&quot;speculum&quot;,&quot;status&quot;:&quot;ok&quot;,&quot;summary&quot;:&quot;Two example builds match.&quot;,&quot;result&quot;:{&quot;match&quot;:true}}</textarea>
+            <div class="hash">SHA-256 · 125 bytes <code>2b1055885886124070167ccdeb224c316847f9eb39b67891b4a6d5e4d45fea0c</code></div>
+            <div class="check actions interactive">
+              <button class="small" type="button" data-check>Check bytes</button>
+              <button class="plain" type="button" data-reset>Reset</button>
+              <span role="status"></span>
+            </div>
+          </div>
+        </article>
+        <article data-record="ok" class="t-ok">
+          <div class="between"><span class="eyebrow">Record 02 / 05</span>
+            <span class="status">Healthy</span></div>
+          <h2>Healthy reports stay visible</h2><p>The page filters by project and status with local code only. Every report, its provenance and its evidence stay readable with JavaScript disabled.</p>
+          <dl><dt>Status</dt><dd>ok</dd><dt>Example fixture</dt><dd>01-nexum-ok.json</dd></dl>
+          
+        </article>
+        <article data-record="attention" class="t-warn">
+          <div class="between"><span class="eyebrow">Record 03 / 05</span>
+            <span class="status">Needs a look</span></div>
+          <h2>Attention is its own status</h2><p>Speculum uses <code>attention</code> for a signed mismatch. Portus uses it when a byte limit was reached. Legatus keeps those apart from failures.</p>
+          <dl><dt>Status</dt><dd>attention</dd><dt>Example fixture</dt><dd>02-concordia-attention.json</dd></dl>
+          
+        </article>
+        <article data-record="error" class="t-warn">
+          <div class="between"><span class="eyebrow">Record 04 / 05</span>
+            <span class="status">Isolated</span></div>
+          <h2>Bad inputs are isolated, never hidden</h2><p>The fixtures include two conflicting reports for one project, an untrusted payload and an invalid input. Everything is escaped through <code>html/template</code>. Use <code>-strict</code> to fail without writing a page when any input is invalid.</p>
+          <dl><dt>Command</dt><dd>legatus render -strict</dd><dt>Duplicates</dt><dd>Detected · exact and conflicting</dd></dl>
+          
+        </article>
+        <article data-record="page" class="t-ok">
+          <div class="between"><span class="eyebrow">Record 05 / 05</span>
+            <span class="status">Offline HTML</span></div>
+          <h2>One self-contained page</h2><p>The page carries a strict Content-Security-Policy with <code>default-src 'none'</code> and exact hashes for its style and script blocks. A dashboard can present this data. It cannot authorize a task or authenticate a claim.</p>
+          <dl><dt>Go API</dt><dd>legatus.RenderHTMLFile</dd><dt>External assets</dt><dd>None</dd></dl>
+          
+        </article></div>
+        <p class="hint byte-help">Your browser checks the size and SHA-256 digest of the example bytes locally. Legatus records the same digest as provenance.</p>
+        <div class="between actions interactive"><a class="see-node" href="#reports">← View in reports</a><a class="more next" href="#inspector/attention">Next record →</a></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><details><summary>Which tools print agent-report/v1?</summary><p>The nine-project demo runs Speculum, Vestigium, Concordia, Legatus, Fabrica, Probatio, Pactum, Posta and the Forum CLI. Run an individual demo with <code>go run ./cmd/&lt;project&gt; demo</code>. Standard output contains one JSON object and diagnostics go to standard error.</p></details><details><summary>Can a report authorize work?</summary><p>No. A status field cannot authorize a task or authenticate a claim. A Legatus report is a local summary. Use the signed handoff and independent pins when relying on a result.</p></details><details><summary>How are duplicates handled?</summary><p>Legatus detects exact and conflicting duplicate reports. <code>-dedupe keep</code> keeps them on the page, and <code>validate -no-duplicates</code> rejects them.</p></details><details><summary>What are the limits?</summary><p>Milestone 1 renders static snapshots. There is no live daemon, no signature verification and no history between runs. Each input is one JSON document. Arrays and NDJSON streams are rejected.</p></details></div>
+</section>
+
+<section class="view" id="guide" aria-label="Guide">
+  <div class="opening">
+    <div>
+      <div class="eyebrow">Legatus &nbsp; / &nbsp; Quick start</div>
+      <h1 tabindex="-1">Your first<br><em>report page.</em></h1>
+      <p class="deck">Run the self-demo, then render the bundled fixtures into one HTML file and open it.</p>
+    </div>
+    <svg viewBox="0 0 512 320" aria-hidden="true" class="engraving" fill="none" stroke="currentColor" stroke-width="1">
+<g class="e-a">
+<path d="M83.4 34.0L196 80.0L308.6 34.0"/>
+<path d="M79.0 48.5L196 94.5L313.0 48.5"/>
+<path d="M74.6 63.0L196 109.0L317.4 63.0"/>
+<path d="M70.2 77.5L196 123.5L321.8 77.5"/>
+<path d="M65.8 92.0L196 138.0L326.2 92.0"/>
+<path d="M61.4 106.5L196 152.5L330.6 106.5"/>
+<path d="M57.0 121.0L196 167.0L335.0 121.0"/>
+<path d="M52.6 135.5L196 181.5L339.4 135.5"/>
+<path d="M48.2 150.0L196 196.0L343.8 150.0"/>
+<path d="M48.2 164.5L196 210.5L343.8 164.5"/>
+<path d="M52.6 179.0L196 225.0L339.4 179.0"/>
+<path d="M57.0 193.5L196 239.5L335.0 193.5"/>
+<path d="M61.4 208.0L196 254.0L330.6 208.0"/>
+<path d="M65.8 222.5L196 268.5L326.2 222.5"/>
+<path d="M70.2 237.0L196 283.0L321.8 237.0"/>
+<path d="M74.6 251.5L196 297.5L317.4 251.5"/>
+<path d="M79.0 266.0L196 312.0L313.0 266.0"/>
+</g>
+<g class="e-b">
+<path d="M203.4 34.0L316 80.0L428.6 34.0"/>
+<path d="M199.0 48.5L316 94.5L433.0 48.5"/>
+<path d="M194.6 63.0L316 109.0L437.4 63.0"/>
+<path d="M190.2 77.5L316 123.5L441.8 77.5"/>
+<path d="M185.8 92.0L316 138.0L446.2 92.0"/>
+<path d="M181.4 106.5L316 152.5L450.6 106.5"/>
+<path d="M177.0 121.0L316 167.0L455.0 121.0"/>
+<path d="M172.6 135.5L316 181.5L459.4 135.5"/>
+<path d="M168.2 150.0L316 196.0L463.8 150.0"/>
+<path d="M168.2 164.5L316 210.5L463.8 164.5"/>
+<path d="M172.6 179.0L316 225.0L459.4 179.0"/>
+<path d="M177.0 193.5L316 239.5L455.0 193.5"/>
+<path d="M181.4 208.0L316 254.0L450.6 208.0"/>
+<path d="M185.8 222.5L316 268.5L446.2 222.5"/>
+<path d="M190.2 237.0L316 283.0L441.8 237.0"/>
+<path d="M194.6 251.5L316 297.5L437.4 251.5"/>
+<path d="M199.0 266.0L316 312.0L433.0 266.0"/>
+</g>
+</svg>
+  </div>
+  <div class="folio between"><h2>Run it locally</h2><span class="eyebrow interactive folio-step">Step 01 of 03</span></div>
+  <nav class="chapters interactive" aria-label="Getting started"><a href="#guide/start"><i>01</i>Get Legatus</a><a href="#guide/demo"><i>02</i>Run the demo</a><a href="#guide/render"><i>03</i>Render a page</a></nav>
+  <div class="chapters-body"><article data-chapter="start"><p>Use Git and Go 1.26 or newer. Legatus uses only the standard library and works offline.</p><div class="commands"><pre><code>git clone https://github.com/WillBeebe/legatus.git
+cd legatus</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more interactive" href="#guide/demo">Run the demo →</a></article><article data-chapter="demo"><p>The demo runs in memory against built-in fixtures, checks HTML escaping on the rendered page and prints its own <code>agent-report/v1</code> object.</p><div class="commands"><pre><code>go run ./cmd/legatus demo</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more interactive" href="#guide/render">Render a page →</a></article><article data-chapter="render"><p>Render the fixtures into one standalone file. Add <code>-strict</code> to fail without writing HTML if any input is invalid.</p><div class="commands"><pre><code>go run ./cmd/legatus render -out /tmp/legatus-dashboard.html fixtures/*.json</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more" href="#inspector/ok">Inspect the reports →</a></article></div>
+  <div class="foot between"><span>Go 1.26+ · standard library only</span><a href="https://github.com/WillBeebe/legatus" target="_blank" rel="noopener">Read the README ↗</a></div>
+  <div class="notes"><details><summary>How do I render reports from other tools?</summary><p>Point Legatus at a directory of reports. It reads <code>*.json</code> in lexical order.</p><div class="commands"><pre><code>legatus render -strict -dir &quot;$out/reports&quot; -out &quot;$out/dashboard.html&quot;</code></pre><button class="small interactive" type="button" data-copy>Copy</button></div></details><details><summary>How do I validate without rendering?</summary><p><code>validate</code> exits 0 when all inputs are valid, 1 when any is invalid or unreadable and 2 on a usage error.</p><div class="commands"><pre><code>go run ./cmd/legatus validate -format text -no-duplicates fixtures/*.json</code></pre><button class="small interactive" type="button" data-copy>Copy</button></div></details></div>
+</section>
+</main>
+<footer class="between"><nav class="network" aria-label="Resources"><a href="https://catena.fyi/" target="_blank" rel="noopener">Catena ↗</a><a href="https://nexum.fyi/" target="_blank" rel="noopener">Nexum ↗</a><a href="https://comlink.fyi/" target="_blank" rel="noopener">Comlink ↗</a><a href="https://nectere.fyi/" target="_blank" rel="noopener">Nectere ↗</a><a href="https://github.com/WillBeebe/legatus" target="_blank" rel="noopener">GitHub ↗</a><a href="./agents.md">agents.md</a></nav><span>Experimental · Milestone 1</span></footer>
+</div>
+</div>
+</body>
+</html>
