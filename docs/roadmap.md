@@ -1,3 +1,3 @@
 # Ecosystem roadmap
 
-The [shared roadmap now lives in Nexum](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md). For the local dashboard, see the [Legatus demo guide](demo.md).
+Catena maintains the [shared roadmap](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md). For the local dashboard, see the [Legatus demo guide](demo.md).

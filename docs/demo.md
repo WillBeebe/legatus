@@ -39,4 +39,4 @@ echo "$output/dashboard.html"
 
 The script uses the local Go toolchain and disables module downloads by default. If a dependency is missing, run the prefetch step while online. Reports and the HTML contain the supplied summaries and evidence. Keep private reports local and review the contents before sharing them.
 
-See the [roadmap and report format](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md) for the next milestones.
+See the [Catena roadmap](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md) for the next milestones.

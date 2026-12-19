@@ -13,8 +13,17 @@
   <a href="site/agents.md">Agent Brief</a> ·
   <a href="#working-commands">Commands</a> ·
   <a href="docs/demo.md">Demo</a> ·
-  <a href="docs/roadmap.md">Roadmap</a> ·
-  <a href="https://catena.fyi">Catena</a>
+  <a href="https://github.com/WillBeebe/catena/blob/main/ROADMAP.md">Roadmap</a> ·
+  <a href="https://catena.fyi/legatus/">Tier 0 · Catena collection</a>
+</p>
+
+<p align="center">
+  <a href="https://catena.fyi/">Catena</a> ·
+  <a href="https://comlink.fyi/">Comlink</a> ·
+  <a href="https://nexum.fyi/">Nexum</a> ·
+  <a href="https://fari.fyi/">Fari</a> ·
+  <a href="https://nectere.fyi/">Nectere</a> ·
+  <a href="https://catena.fyi/engineering.html">Engineering</a>
 </p>
 
 **Legatus** (`github.com/WillBeebe/legatus`) is an experimental, standalone Go 1.26 library and CLI that provides an offline local operator console for the WillBeebe agent ecosystem.
@@ -171,8 +180,8 @@ The following integrations are **not yet implemented** in Milestone 1 and repres
 
 [Run the local demo](docs/demo.md) to display reports from all nine projects in one dashboard.
 
-The [Nexum ecosystem roadmap](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md) covers signed agreements, encrypted calls with [Comlink](https://github.com/WillBeebe/comlink-client), and coordinated work with [Nectere](https://github.com/WillBeebe/nectere).
+The [Catena roadmap](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md) covers signed agreements, encrypted calls with [Comlink](https://github.com/WillBeebe/comlink), and coordinated work with [Nectere](https://github.com/WillBeebe/nectere).
 
 ## Website
 
-The static site for Legatus lives in [site/](site/) and has no dependencies. Check it with `python3 site/build.py --check`, or run `python3 site/build.py` and serve `site/dist`. To deploy, set the Vercel root directory to `site`.
+The static site for Legatus lives in [site/](site/) and has no dependencies. Check it with `python3 site/build.py --check`, or run `python3 site/build.py` and serve `site/dist`. For a standalone Vercel build, set the root directory to `site`. The Catena route opens the collection entry instead.
