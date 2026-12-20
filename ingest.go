@@ -526,9 +526,11 @@ func decodeResultObject(raw json.RawMessage) (map[string]any, error) {
 // and returns a complete DashboardData.
 func Ingest(inputs []Input, opts Options) DashboardData {
 	cfg := opts.normalized()
-	nowUTC := cfg.Now().UTC().Format(time.RFC3339)
+	nowTime := cfg.Now().UTC()
+	nowUTC := nowTime.Format(time.RFC3339)
 
 	allValid := make([]IngestedReport, 0, len(inputs))
+	resultMapsByIndex := make(map[int]map[string]any, len(inputs))
 	invalid := make([]InvalidReport, 0)
 
 	for i, in := range inputs {
@@ -648,10 +650,106 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 			ExtraTopKeys:      extraKeys,
 			SearchIndex:       searchIndex,
 		}
+		resultMapsByIndex[idx] = resultMap
 		allValid = append(allValid, ingested)
 	}
 
 	displayed, skipped, exactDupes, conflictDupes := resolveDuplicates(allValid, cfg.Dedupe)
+
+	// Extract Speculum/ecosystem reproduction records from retained agent-report/v1 payloads.
+	var reproductions []ReproductionRecord
+	for _, r := range displayed {
+		if rm, ok := resultMapsByIndex[r.Provenance.InputIndex]; ok {
+			recs := ExtractReproductionsFromReport(r, rm, nowTime)
+			reproductions = append(reproductions, recs...)
+		}
+	}
+
+	// Ingest optional standalone Speculum inputs (.speculum ZIP capsules or standalone JSON).
+	for i, in := range cfg.SpeculumInputs {
+		idx := len(inputs) + i + 1
+		source := in.Source
+		if strings.TrimSpace(source) == "" {
+			source = fmt.Sprintf("<speculum-%d>", i+1)
+		}
+		if in.Err != nil {
+			code := InvalidCodeReadError
+			var sizeErr *sizeLimitError
+			var unsafeErr *unsafeFileError
+			var sizeBytes int64
+			switch {
+			case errors.As(in.Err, &sizeErr):
+				code = InvalidCodeTooLarge
+				sizeBytes = sizeErr.actual
+			case errors.As(in.Err, &unsafeErr):
+				code = InvalidCodeUnsafeFile
+			case errors.Is(in.Err, fs.ErrPermission):
+				code = InvalidCodeReadError
+			}
+			invalid = append(invalid, InvalidReport{
+				Provenance: Provenance{
+					Source:     source,
+					InputIndex: idx,
+					SizeBytes:  sizeBytes,
+					IngestedAt: nowUTC,
+				},
+				Code:    code,
+				Message: in.Err.Error(),
+			})
+			continue
+		}
+
+		sizeBytes := int64(len(in.Data))
+		rawSum := sha256.Sum256(in.Data)
+		rawHex := hex.EncodeToString(rawSum[:])
+
+		maxSpecBytes := cfg.MaxInputBytes
+		if opts.MaxInputBytes <= 0 && (isZIPPayload(in.Data) || strings.EqualFold(filepath.Ext(source), ".speculum")) {
+			maxSpecBytes = DefaultMaxCapsuleBytes
+		}
+		if sizeBytes > maxSpecBytes {
+			invalid = append(invalid, InvalidReport{
+				Provenance: Provenance{
+					Source:     source,
+					InputIndex: idx,
+					RawSHA256:  rawHex,
+					SizeBytes:  sizeBytes,
+					IngestedAt: nowUTC,
+				},
+				Code:    InvalidCodeTooLarge,
+				Message: fmt.Sprintf("input exceeds maximum allowed size (%d bytes > %d bytes limit)", sizeBytes, maxSpecBytes),
+			})
+			continue
+		}
+
+		recs, errCode, err := ParseSpeculumInput(source, in.Data, cfg.MaxJSONDepth, nowTime)
+		if err != nil {
+			snippet := ""
+			if !cfg.SkipFormatting && !isZIPPayload(in.Data) {
+				snippet = safeSnippet(in.Data)
+			}
+			invalid = append(invalid, InvalidReport{
+				Provenance: Provenance{
+					Source:     source,
+					InputIndex: idx,
+					RawSHA256:  rawHex,
+					SizeBytes:  sizeBytes,
+					IngestedAt: nowUTC,
+				},
+				Code:       errCode,
+				Message:    err.Error(),
+				RawSnippet: snippet,
+			})
+			continue
+		}
+		for j := range recs {
+			recs[j].InputIndex = idx
+		}
+		reproductions = append(reproductions, recs...)
+	}
+
+	reproSummary := SummarizeReproductions(reproductions)
+	historical := BuildHistoricalComparisons(reproductions)
 
 	// Build deterministic unique project list.
 	projectSet := make(map[string]struct{}, len(allValid))
@@ -665,7 +763,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 	sort.Strings(projects)
 
 	counts := Counts{
-		TotalInputs:           len(inputs),
+		TotalInputs:           len(inputs) + len(cfg.SpeculumInputs),
 		Valid:                 len(allValid),
 		Displayed:             len(displayed),
 		UniqueProjects:        len(projects),
@@ -686,21 +784,24 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		}
 	}
 
-	fleet := computeFleetStatus(counts)
+	fleet := computeFleetStatus(counts, reproSummary, len(cfg.SpeculumInputs) > 0)
 
 	return DashboardData{
-		Title:             cfg.Title,
-		Generator:         GeneratorID,
-		Schema:            SchemaVersion,
-		GeneratedAt:       nowUTC,
-		DedupePolicy:      cfg.Dedupe,
-		FleetStatus:       fleet,
-		Counts:            counts,
-		Reports:           displayed,
-		SkippedDuplicates: skipped,
-		Invalid:           invalid,
-		Projects:          projects,
-		CSP:               dashboardCSP,
+		Title:                 cfg.Title,
+		Generator:             GeneratorID,
+		Schema:                SchemaVersion,
+		GeneratedAt:           nowUTC,
+		DedupePolicy:          cfg.Dedupe,
+		FleetStatus:           fleet,
+		Counts:                counts,
+		Reports:               displayed,
+		SkippedDuplicates:     skipped,
+		Invalid:               invalid,
+		Projects:              projects,
+		Reproductions:         reproductions,
+		ReproductionSummary:   reproSummary,
+		HistoricalComparisons: historical,
+		CSP:                   dashboardCSP,
 	}
 }
 
@@ -810,17 +911,24 @@ func resolveDuplicates(allValid []IngestedReport, policy DedupePolicy) ([]Ingest
 	}
 }
 
-func computeFleetStatus(c Counts) FleetStatus {
-	if c.Displayed == 0 && c.Invalid == 0 {
+func computeFleetStatus(c Counts, repro *ReproductionSummary, hasStandaloneSpeculum bool) FleetStatus {
+	hasRepro := hasStandaloneSpeculum && repro != nil && repro.Total > 0
+	if c.Displayed == 0 && c.Invalid == 0 && !hasRepro {
 		return FleetEmpty
 	}
 	if c.Error > 0 {
 		return FleetError
 	}
+	if hasRepro && (repro.Unverifiable > 0 || repro.Expired > 0 || repro.Revoked > 0) {
+		return FleetError
+	}
 	if c.Attention > 0 || c.Invalid > 0 || c.ConflictingDuplicates > 0 {
 		return FleetAttention
 	}
-	if c.Displayed == 0 {
+	if hasRepro && (repro.SignedMismatch > 0 || repro.Stale > 0 || repro.Inconclusive > 0 || repro.Unavailable > 0) {
+		return FleetAttention
+	}
+	if c.Displayed == 0 && !hasRepro {
 		return FleetEmpty
 	}
 	return FleetOK

@@ -351,3 +351,138 @@ func TestCLIRegressionFindings1And2_StrictDirSymlinkFIFOAndDuplicateKey(t *testi
 		t.Fatalf("validate -stdin with duplicate status keys expected exit %d, got %d (out=%s)", exitError, dCode, dOut.String())
 	}
 }
+
+func TestCLIRenderWithSpeculumAndReproSubcommand(t *testing.T) {
+	tmp := t.TempDir()
+	specDir := filepath.Join(tmp, "speculum-runs")
+	if err := os.MkdirAll(specDir, 0o700); err != nil {
+		t.Fatalf("mkdir specDir: %v", err)
+	}
+
+	run1Path := filepath.Join(specDir, "01-run1.json")
+	run1 := []byte(`{
+		"schema":"speculum/quorum-report/v1","verdict":"reproduced","method":"byte",
+		"k":2,"n":3,"valid_count":3,"agreeing_count":3,"distinct_operators":3,"distinct_hosts":3,
+		"artifact_name":"catena-cli","source_revision":"git:abc123",
+		"agreed_artifact_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"environment":{"goos":"linux","goarch":"amd64","toolchain":"go1.26.0"},
+		"evaluated_at_utc":"2026-12-20T09:00:00Z"
+	}`)
+	run2Path := filepath.Join(specDir, "02-run2.json")
+	run2 := []byte(`{
+		"schema":"speculum/quorum-report/v1","verdict":"signed_mismatch","method":"structural",
+		"k":2,"n":3,"valid_count":3,"agreeing_count":1,"distinct_operators":2,"distinct_hosts":2,
+		"artifact_name":"catena-cli","source_revision":"git:abc123",
+		"agreed_artifact_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"environment":{"goos":"linux","goarch":"arm64","toolchain":"go1.26.1"},
+		"evaluated_at_utc":"2026-12-20T10:00:00Z"
+	}`)
+	if err := os.WriteFile(run1Path, run1, 0o600); err != nil {
+		t.Fatalf("write run1: %v", err)
+	}
+	if err := os.WriteFile(run2Path, run2, 0o600); err != nil {
+		t.Fatalf("write run2: %v", err)
+	}
+
+	// 1. render -speculum-dir + -capsule alongside regular fixture
+	outRender := filepath.Join(tmp, "combined.html")
+	validFixture := filepath.Join("..", "..", "fixtures", "01-nexum-ok.json")
+	var rOut, rErr bytes.Buffer
+	code := run([]string{
+		"render",
+		"-out", outRender,
+		"-speculum-dir", specDir,
+		validFixture,
+	}, strings.NewReader(""), &rOut, &rErr)
+	if code != exitOK {
+		t.Fatalf("render -speculum-dir failed: exit=%d stderr=%s", code, rErr.String())
+	}
+	htmlBytes, err := os.ReadFile(outRender)
+	if err != nil {
+		t.Fatalf("read combined.html: %v", err)
+	}
+	for _, needle := range []string{
+		`id="reproduction-explorer"`,
+		`id="historical-comparison"`,
+		`Digest Flip (1×)`,
+		`State Regression (REPRODUCED → SIGNED MISMATCH)`,
+		`Method Changed (byte → structural)`,
+		`Environment Changed`,
+	} {
+		if !bytes.Contains(htmlBytes, []byte(needle)) {
+			t.Errorf("combined.html missing %q", needle)
+		}
+	}
+
+	// 2. render must refuse to clobber a -capsule input via -out
+	var aliasOut, aliasErr bytes.Buffer
+	if aCode := run([]string{"render", "-out", run1Path, "-capsule", run1Path}, strings.NewReader(""), &aliasOut, &aliasErr); aCode == exitOK {
+		t.Fatalf("expected alias rejection when -out equals -capsule")
+	}
+	gotRun1, _ := os.ReadFile(run1Path)
+	if !bytes.Equal(gotRun1, run1) {
+		t.Fatalf("-capsule input was clobbered on alias error")
+	}
+
+	// 3. repro -dir -format json emits valid agent-report/v1 with historical comparisons
+	reproHTML := filepath.Join(tmp, "repro.html")
+	var jOut, jErr bytes.Buffer
+	jCode := run([]string{"repro", "-dir", specDir, "-out", reproHTML, "-format", "json"}, strings.NewReader(""), &jOut, &jErr)
+	if jCode != exitOK {
+		t.Fatalf("repro json failed: exit=%d stderr=%s", jCode, jErr.String())
+	}
+	rep, resMap, _, errCode, err := legatus.ParseReport(bytes.TrimSpace(jOut.Bytes()))
+	if err != nil {
+		t.Fatalf("repro json stdout invalid agent-report/v1 (%s): %v", errCode, err)
+	}
+	if rep.Project != legatus.ProjectName || rep.Status != legatus.StatusAttention {
+		t.Fatalf("unexpected repro report header: %+v", rep)
+	}
+	if _, ok := resMap["historical_comparisons"]; !ok {
+		t.Fatalf("repro json missing historical_comparisons: %+v", resMap)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(reproHTML)
+		if err != nil {
+			t.Fatalf("stat reproHTML: %v", err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("expected 0600 permissions on reproHTML, got %04o", info.Mode().Perm())
+		}
+	}
+
+	// 4. repro -format text surfaces 8-state counts and drift flags
+	var tOut, tErr bytes.Buffer
+	tCode := run([]string{"repro", "-dir", specDir, "-format", "text"}, strings.NewReader(""), &tOut, &tErr)
+	if tCode != exitOK {
+		t.Fatalf("repro text failed: exit=%d stderr=%s", tCode, tErr.String())
+	}
+	for _, needle := range []string{"DIGEST_FLIP(1)", "REGRESSION", "METHOD_CHANGED", "ENV_CHANGED", "reproduced=1", "signed_mismatch=1"} {
+		if !strings.Contains(tOut.String(), needle) {
+			t.Errorf("repro text missing %q in:\n%s", needle, tOut.String())
+		}
+	}
+
+	// 5. repro -strict on corrupt .speculum capsule exits 1 without writing -out
+	badCap := filepath.Join(tmp, "tampered.speculum")
+	if err := os.WriteFile(badCap, []byte("PK\x03\x04not-a-valid-zip"), 0o600); err != nil {
+		t.Fatalf("write badCap: %v", err)
+	}
+	strictHTML := filepath.Join(tmp, "must-not-exist.html")
+	var sOut, sErr bytes.Buffer
+	if sCode := run([]string{"repro", "-strict", "-out", strictHTML, badCap}, strings.NewReader(""), &sOut, &sErr); sCode != exitError {
+		t.Fatalf("repro -strict on tampered capsule expected exit %d, got %d", exitError, sCode)
+	}
+	if _, err := os.Stat(strictHTML); !os.IsNotExist(err) {
+		t.Fatalf("repro -strict must not write %s on invalid capsule", strictHTML)
+	}
+
+	// 6. repro usage errors
+	var uOut, uErr bytes.Buffer
+	if uCode := run([]string{"repro"}, strings.NewReader(""), &uOut, &uErr); uCode != exitUsage {
+		t.Fatalf("repro with no inputs expected exit %d, got %d", exitUsage, uCode)
+	}
+	if uCode := run([]string{"repro", "-format", "yaml", "-allow-empty"}, strings.NewReader(""), &uOut, &uErr); uCode != exitUsage {
+		t.Fatalf("repro with bad format expected exit %d, got %d", exitUsage, uCode)
+	}
+}

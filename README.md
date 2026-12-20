@@ -28,7 +28,7 @@
 
 **Legatus** (`github.com/WillBeebe/legatus`) is an experimental, standalone Go 1.26 library and CLI that provides an offline local operator console for the WillBeebe agent ecosystem.
 
-It ingests one or more JSON reports conforming to the shared `agent-report/v1` schema, records input provenance (source paths, SHA-256 digests, byte sizes, ingestion timestamps), detects exact and conflicting duplicate reports, isolates malformed or invalid inputs without hiding healthy reports, and renders a single-file, light, responsive, accessible HTML dashboard using Go's `html/template`.
+It ingests one or more JSON reports conforming to the shared `agent-report/v1` schema — alongside standalone Speculum reports and `.speculum` capsules — records input provenance (source paths, SHA-256 digests, byte sizes, ingestion timestamps), detects exact and conflicting duplicate reports, isolates malformed or tampered inputs without hiding healthy reports, provides a **Speculum Reproduction Explorer** & **Historical Comparison** view, and renders a single-file, light, responsive, accessible HTML dashboard using Go's `html/template`.
 
 ## Design & Security Guarantees
 
@@ -63,6 +63,17 @@ Every report file ingested (and emitted by `legatus demo` or `-self-report`) con
 - `status`: must be one of `"ok"`, `"attention"`, or `"error"`.
 - `summary`: required non-empty string.
 - `result`: required JSON object (`{...}`).
+
+## Speculum Reproduction Explorer & Historical Comparison
+
+Legatus natively extracts and verifies Speculum reproduction data with **zero external dependencies** (pure Go 1.26 stdlib):
+
+- **Supported Wire Formats**:
+  - Classic two-party comparisons (`speculum/comparison-report/v1`), `speculum demo` dual-case results, `speculum verify` single-attestation reports, and legacy `speculum` `agent-report/v1` payloads.
+  - Multi-builder k-of-n quorum reports (`speculum/quorum-report/v1`), Testis `QuorumResult` (`testis/quorum-result/v1`), and Nectere reproduction receipts (`nectere/reproduction-receipt/v1`).
+  - Portable `.speculum` ZIP capsules (`speculum/capsule/v1`) and `speculum inspect` / `verify` / `disclose` outputs, with pure-stdlib verification of ZIP path/size/symlink safety, zero undeclared files, canonical `tree_sha256`, `disclosure/redactions.json` commitments, `.farix` encrypted slots, and `.faris` (`fari/file/signed/v1`) Ed25519 seals + footer SHA-256 checksums.
+- **8-State Lifecycle Badges (`#reproduction-explorer`)**: Displays and filters across all eight Speculum verdicts (`reproduced`, `signed_mismatch`, `unverifiable`, `unavailable`, `inconclusive`, `stale`, `expired`, `revoked`), plus verification mode (`byte`, `structural`, `behavioral`, `numerical`, `statistical`, `environment`, `provenance`), k-of-n quorum status, anti-Sybil independence badges (`Independent`, `Anti-Sybil: Same Operator`, `Anti-Sybil: Same Host`, `Distinct Keys Only`), and selective disclosure state (`Full`, `Redacted`, `Encrypted` with `.farix`/redaction counts).
+- **Multi-Run Historical Comparison (`#historical-comparison`)**: Groups runs by `(ArtifactName, SourceRevision)` sorted chronologically to highlight verdict transitions (`new`, `unchanged`, `improved`, `regressed`), state regressions, artifact SHA-256 digest flips, verification method changes, and build environment/toolchain drift across runs.
 
 ## Working Commands
 
@@ -109,7 +120,27 @@ Fail non-zero without writing HTML if any input is invalid (`-strict`):
 go run ./cmd/legatus render -strict -out /tmp/legatus-strict.html fixtures/*.json
 ```
 
-### 3. Validate Reports from the CLI
+### 3. Explore Speculum Capsules & Historical Comparisons (`repro` and `render -capsule`)
+
+Combine ecosystem `agent-report/v1` files with standalone `.speculum` capsules and Speculum JSON reports in one offline dashboard:
+
+```bash
+go run ./cmd/legatus render \
+  -out /tmp/legatus-repro-dashboard.html \
+  -capsule run1.speculum \
+  -capsule run2.speculum \
+  -speculum-dir ./repro-history \
+  fixtures/*.json
+```
+
+Or run the dedicated `repro` subcommand to inspect `.speculum` capsules, standalone Speculum/Testis/Nectere JSON reports, and historical diffs (emitting `agent-report/v1` JSON or human-readable text, and optionally rendering an offline HTML dashboard with `-out`):
+
+```bash
+go run ./cmd/legatus repro -dir ./repro-history -format text
+go run ./cmd/legatus repro -dir ./repro-history -out /tmp/repro-explorer.html -strict
+```
+
+### 4. Validate Reports from the CLI
 
 Validate reports and emit an `agent-report/v1` JSON summary (exits `0` when all inputs are valid, `1` when invalid or unreadable, `2` on usage errors):
 
@@ -123,7 +154,7 @@ Validate with human-readable text output and reject duplicates:
 go run ./cmd/legatus validate -format text -no-duplicates fixtures/*.json
 ```
 
-### 4. Run Tests and Static Checks
+### 5. Run Tests and Static Checks
 
 ```bash
 go test ./...
@@ -156,16 +187,15 @@ func main() {
 }
 ```
 
-## Current Limits (Milestone 1)
+## Current Limits
 
-Legatus Milestone 1 is intentionally scoped as an offline static snapshot renderer:
+Legatus is intentionally scoped as an offline static snapshot renderer and reproduction explorer:
 
 - **No live daemon or HTTP server**: Dashboards are generated on demand to static HTML files; there is no background watcher, WebSocket feed, or live reload.
-- **No cryptographic signature verification**: Legatus computes local raw and canonical SHA-256 hashes for provenance and duplicate detection, but does not verify Ed25519/Nexum signatures or trust roots on upstream reports yet.
-- **Single-document JSON files only**: Each file (or `-stdin`) is parsed as one `agent-report/v1` JSON object; JSON arrays and NDJSON streams are intentionally rejected as invalid inputs.
-- **Fixed size guard**: Individual inputs larger than 10 MiB (`DefaultMaxInputBytes`) are rejected with `too_large` to prevent memory exhaustion on untrusted inputs.
-- **Local client-side filtering only**: Filtering searches pre-indexed text attributes in the browser; complex query languages, pagination, and historical diffing across runs are not yet implemented.
-- **No persistence or state store**: Legatus does not maintain a database of previous runs or trend timelines.
+- **Local capsule seal integrity without external trust store**: Legatus verifies `.speculum` ZIP `tree_sha256`, `disclosure/redactions.json` commitments, and `.faris` Ed25519 signatures against the self-certifying signer identity embedded in `seal.faris`, but does not manage an external key-pinning registry or verify arbitrary non-Speculum `agent-report/v1` envelopes.
+- **Single-document JSON files and `.speculum` ZIP capsules**: Each JSON input is parsed as one object (JSON arrays and NDJSON streams are rejected); `.speculum` capsules must satisfy strict ZIP path, size (64 MiB default capsule cap), and zero-undeclared-file limits.
+- **Fixed size guards**: Individual JSON inputs larger than 10 MiB (`DefaultMaxInputBytes`) and `.speculum` capsules larger than 64 MiB (`DefaultMaxCapsuleBytes`) are rejected with `too_large`.
+- **Stateless cross-run comparison**: Historical comparison operates across all inputs passed into a single `Ingest` / `render` / `repro` invocation; Legatus does not maintain a persistent database or background daemon.
 
 ## Integration Roadmap (Planned Future Work)
 

@@ -198,6 +198,220 @@ export stylesheet dashboard
     border_color = "var(--border)"
     font_weight = "600"
   end
+  rule ".badge-mode"
+    color = "var(--accent)"
+    background = "var(--accent-bg)"
+    border_color = "var(--accent-border)"
+  end
+
+  rule ".badge.repro-reproduced"
+    color = "var(--ok-text)"
+    background = "var(--ok-bg)"
+    border_color = "var(--ok-border)"
+  end
+
+  rule ".repro-card.repro-reproduced"
+    border_left_color = "#2da44e"
+  end
+
+  rule ".badge.repro-signed_mismatch"
+    color = "#9a3412"
+    background = "#ffedd5"
+    border_color = "#fdba74"
+  end
+
+  rule ".repro-card.repro-signed_mismatch"
+    border_left_color = "#ea580c"
+  end
+
+  rule ".badge.repro-unverifiable"
+    color = "var(--err-text)"
+    background = "var(--err-bg)"
+    border_color = "var(--err-border)"
+  end
+
+  rule ".repro-card.repro-unverifiable"
+    border_left_color = "#cf222e"
+  end
+
+  rule ".badge.repro-unavailable"
+    color = "#334155"
+    background = "#f1f5f9"
+    border_color = "#cbd5e1"
+  end
+
+  rule ".repro-card.repro-unavailable"
+    border_left_color = "#64748b"
+  end
+
+  rule ".badge.repro-inconclusive"
+    color = "#5b21b6"
+    background = "#f3e8ff"
+    border_color = "#d8b4fe"
+  end
+
+  rule ".repro-card.repro-inconclusive"
+    border_left_color = "#7c3aed"
+  end
+
+  rule ".badge.repro-stale"
+    color = "var(--attn-text)"
+    background = "var(--attn-bg)"
+    border_color = "var(--attn-border)"
+  end
+
+  rule ".repro-card.repro-stale"
+    border_left_color = "#bf8700"
+  end
+
+  rule ".badge.repro-expired"
+    color = "#9f1239"
+    background = "#ffe4e6"
+    border_color = "#fda4af"
+  end
+
+  rule ".repro-card.repro-expired"
+    border_left_color = "#e11d48"
+  end
+
+  rule ".badge.repro-revoked"
+    color = "#7f1d1d"
+    background = "#fee2e2"
+    border_color = "#f87171"
+  end
+
+  rule ".repro-card.repro-revoked"
+    border_left_color = "#991b1b"
+  end
+
+  rule ".repro-kpi-grid"
+    display = "grid"
+    grid_template_columns = "repeat(auto-fit, minmax(112px, 1fr))"
+    gap = "0.55rem"
+    margin_bottom = "1rem"
+  end
+
+  rule ".repro-kpi"
+    background = "var(--bg-surface)"
+    border = "1px solid var(--border)"
+    border_radius = "var(--radius-sm)"
+    padding = "0.55rem 0.7rem"
+    box_shadow = "var(--shadow-sm)"
+  end
+
+  rule ".repro-kpi-label"
+    font_size = "0.7rem"
+    font_weight = "700"
+    text_transform = "uppercase"
+    letter_spacing = "0.03em"
+    color = "var(--text-secondary)"
+    margin = "0"
+  end
+
+  rule ".repro-kpi-val"
+    font_size = "1.25rem"
+    font_weight = "700"
+    line_height = "1.25"
+    margin = "0.15rem 0 0"
+    font_variant_numeric = "tabular-nums"
+  end
+
+  rule ".pill-flip"
+    color = "#9a3412"
+    background = "#ffedd5"
+    border_color = "#fdba74"
+  end
+
+  rule ".pill-regress"
+    color = "var(--err-text)"
+    background = "var(--err-bg)"
+    border_color = "var(--err-border)"
+  end
+
+  rule ".pill-drift"
+    color = "#5b21b6"
+    background = "#f3e8ff"
+    border_color = "#d8b4fe"
+  end
+
+  rule ".history-card"
+    background = "var(--bg-surface)"
+    border = "1px solid var(--border)"
+    border_left = "4px solid var(--accent)"
+    border_radius = "var(--radius-md)"
+    padding = "1rem 1.15rem"
+    box_shadow = "var(--shadow-sm)"
+  end
+
+  rule ".history-card.history-regressed"
+    border_left_color = "#cf222e"
+  end
+
+  rule ".history-card.history-improved"
+    border_left_color = "#2da44e"
+  end
+
+  rule ".history-card.history-flip"
+    border_left_color = "#ea580c"
+  end
+
+  rule ".change-list"
+    margin = "0.6rem 0 0.75rem"
+    padding_left = "1.25rem"
+    font_size = "0.86rem"
+    color = "var(--text-primary)"
+  end
+
+  rule ".change-list li"
+    margin = "0.2rem 0"
+  end
+
+  rule ".history-table-wrap"
+    overflow_x = "auto"
+    margin_top = "0.65rem"
+  end
+
+  rule ".history-table"
+    width = "100%"
+    border_collapse = "collapse"
+    font_size = "0.8rem"
+  end
+
+  rule ".history-table th, .history-table td"
+    border = "1px solid var(--border)"
+    padding = "0.4rem 0.55rem"
+    text_align = "left"
+    vertical_align = "middle"
+    overflow_wrap = "anywhere"
+  end
+
+  rule ".history-table th"
+    background = "var(--bg-subtle)"
+    font_weight = "700"
+    color = "var(--text-secondary)"
+    white_space = "nowrap"
+  end
+
+  rule ".history-table code"
+    font_family = "var(--font-mono)"
+    font_size = "0.76rem"
+  end
+
+  rule ".cell-alert"
+    background = "#fff7ed"
+  end
+
+  rule ".mini-flag"
+    display = "inline-block"
+    margin_left = "0.3rem"
+    padding = "0.05rem 0.35rem"
+    border_radius = "4px"
+    font_size = "0.68rem"
+    font_weight = "700"
+    text_transform = "uppercase"
+    vertical_align = "middle"
+  end
+
 
   rule ".kpi-grid"
     display = "grid"

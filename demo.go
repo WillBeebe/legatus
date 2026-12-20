@@ -212,6 +212,10 @@ func BuildSelfReport(mode string, data DashboardData, outputPath string, htmlByt
 	if outputPath != "" {
 		resultMap["output_path"] = outputPath
 	}
+	if data.ReproductionSummary != nil && data.ReproductionSummary.Total > 0 {
+		resultMap["reproduction_summary"] = data.ReproductionSummary
+		resultMap["historical_comparisons"] = len(data.HistoricalComparisons)
+	}
 	if len(htmlBytes) > 0 {
 		sum := sha256.Sum256(htmlBytes)
 		resultMap["dashboard_bytes"] = len(htmlBytes)

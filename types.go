@@ -153,6 +153,7 @@ type Options struct {
 	MaxJSONDepth   int
 	MaxPrettyBytes int
 	SkipFormatting bool
+	SpeculumInputs []Input
 	Now            func() time.Time
 }
 
@@ -275,8 +276,9 @@ const (
 	InvalidCodeInvalidType   InvalidCode = "invalid_type"
 	InvalidCodeInvalidSchema InvalidCode = "invalid_schema"
 	InvalidCodeInvalidStatus InvalidCode = "invalid_status"
-	InvalidCodeMissingField  InvalidCode = "missing_field"
-	InvalidCodeInvalidResult InvalidCode = "invalid_result"
+	InvalidCodeMissingField   InvalidCode = "missing_field"
+	InvalidCodeInvalidResult  InvalidCode = "invalid_result"
+	InvalidCodeInvalidCapsule InvalidCode = "invalid_capsule"
 )
 
 // InvalidReport captures structured diagnostics for an input that failed ingestion.
@@ -339,18 +341,115 @@ func (f FleetStatus) Label() string {
 	}
 }
 
+// ReproductionRecord captures a normalized Speculum reproduction, quorum, or
+// capsule verification outcome extracted from an agent-report/v1 payload or
+// ingested directly from a standalone Speculum JSON report or .speculum capsule.
+type ReproductionRecord struct {
+	Source            string   `json:"source"`
+	Project           string   `json:"project"`
+	IngestedAt        string   `json:"ingested_at"`
+	ArtifactName      string   `json:"artifact_name,omitempty"`
+	ArtifactSHA256    string   `json:"artifact_sha256,omitempty"`
+	SourceRevision    string   `json:"source_revision,omitempty"`
+	RecipeDigest      string   `json:"recipe_digest,omitempty"`
+	Method            string   `json:"method,omitempty"`
+	Verdict           string   `json:"verdict"`
+	QuorumK           int      `json:"quorum_k,omitempty"`
+	QuorumN           int      `json:"quorum_n,omitempty"`
+	DistinctOperators int      `json:"distinct_operators,omitempty"`
+	DistinctHosts     int      `json:"distinct_hosts,omitempty"`
+	CapsuleSHA256     string   `json:"capsule_sha256,omitempty"`
+	Signers           []string `json:"signers,omitempty"`
+	TimestampUTC      string   `json:"timestamp_utc,omitempty"`
+
+	// Additive omitempty metadata for mode, independence, disclosure, capsule & history diffing.
+	ReportKind                 string   `json:"report_kind,omitempty"`
+	MethodPolicySHA256         string   `json:"method_policy_sha256,omitempty"`
+	ValidCount                 int      `json:"valid_count,omitempty"`
+	AgreeingCount              int      `json:"agreeing_count,omitempty"`
+	MinDistinctOperators       int      `json:"min_distinct_operators,omitempty"`
+	MinDistinctHosts           int      `json:"min_distinct_hosts,omitempty"`
+	DistinctSigners            int      `json:"distinct_signers,omitempty"`
+	IndependenceStatus         string   `json:"independence_status,omitempty"`
+	DisclosureMode             string   `json:"disclosure_mode,omitempty"`
+	DisclosurePolicyMode       string   `json:"disclosure_policy_mode,omitempty"`
+	RedactedCount              int      `json:"redacted_count,omitempty"`
+	EncryptedCount             int      `json:"encrypted_count,omitempty"`
+	EntryCount                 int      `json:"entry_count,omitempty"`
+	CapsuleID                  string   `json:"capsule_id,omitempty"`
+	ParentCapsuleSHA256        string   `json:"parent_capsule_sha256,omitempty"`
+	TreeSHA256                 string   `json:"tree_sha256,omitempty"`
+	SealSignerID               string   `json:"seal_signer_id,omitempty"`
+	SealVerified               bool     `json:"seal_verified,omitempty"`
+	ExpiresAtUTC               string   `json:"expires_at_utc,omitempty"`
+	EnvironmentDigest          string   `json:"environment_digest,omitempty"`
+	EnvironmentSummary         string   `json:"environment_summary,omitempty"`
+	SecondarySHA256            string   `json:"secondary_sha256,omitempty"`
+	ReasonCodes                []string `json:"reason_codes,omitempty"`
+	Summary                    string   `json:"summary,omitempty"`
+	InputIndex                 int      `json:"input_index,omitempty"`
+	VerdictTransition          string   `json:"verdict_transition,omitempty"`
+	DigestFlippedFromPrev      bool     `json:"digest_flipped_from_prev,omitempty"`
+	MethodChangedFromPrev      bool     `json:"method_changed_from_prev,omitempty"`
+	EnvironmentChangedFromPrev bool     `json:"environment_changed_from_prev,omitempty"`
+	SearchIndex                string   `json:"-"`
+}
+
+// ReproductionSummary aggregates tallies across all 8 Speculum lifecycle states
+// and records how many multi-builder quorum evaluations satisfied quorum.
+type ReproductionSummary struct {
+	Total          int `json:"total"`
+	Reproduced     int `json:"reproduced"`
+	SignedMismatch int `json:"signed_mismatch"`
+	Unverifiable   int `json:"unverifiable"`
+	Unavailable    int `json:"unavailable"`
+	Inconclusive   int `json:"inconclusive"`
+	Stale          int `json:"stale"`
+	Expired        int `json:"expired"`
+	Revoked        int `json:"revoked"`
+	QuorumMet      int `json:"quorum_met"`
+}
+
+// HistoricalComparison groups reproduction runs for the same (ArtifactName, SourceRevision)
+// chronologically to highlight digest flips, state regressions, and method/environment drift.
+type HistoricalComparison struct {
+	ArtifactName        string               `json:"artifact_name"`
+	SourceRevision      string               `json:"source_revision"`
+	LatestVerdict       string               `json:"latest_verdict"`
+	PreviousVerdict     string               `json:"previous_verdict,omitempty"`
+	Transition          string               `json:"transition"` // new|unchanged|improved|regressed
+	RunCount            int                  `json:"run_count"`
+	Records             []ReproductionRecord `json:"records"`
+	LatestSHA256        string               `json:"latest_sha256,omitempty"`
+	PreviousSHA256      string               `json:"previous_sha256,omitempty"`
+	DigestFlip          bool                 `json:"digest_flip,omitempty"`
+	DigestFlipCount     int                  `json:"digest_flip_count,omitempty"`
+	StateRegression     bool                 `json:"state_regression,omitempty"`
+	RegressionCount     int                  `json:"regression_count,omitempty"`
+	MethodChanged       bool                 `json:"method_changed,omitempty"`
+	LatestMethod        string               `json:"latest_method,omitempty"`
+	PreviousMethod      string               `json:"previous_method,omitempty"`
+	EnvironmentChanged  bool                 `json:"environment_changed,omitempty"`
+	LatestEnvironment   string               `json:"latest_environment,omitempty"`
+	PreviousEnvironment string               `json:"previous_environment,omitempty"`
+	Changes             []string             `json:"changes,omitempty"`
+}
+
 // DashboardData is the complete immutable model rendered into the standalone HTML dashboard.
 type DashboardData struct {
-	Title             string             `json:"title"`
-	Generator         string             `json:"generator"`
-	Schema            string             `json:"schema"`
-	GeneratedAt       string             `json:"generated_at"`
-	DedupePolicy      DedupePolicy       `json:"dedupe_policy"`
-	FleetStatus       FleetStatus        `json:"fleet_status"`
-	Counts            Counts             `json:"counts"`
-	Reports           []IngestedReport   `json:"reports"`
-	SkippedDuplicates []SkippedDuplicate `json:"skipped_duplicates,omitempty"`
-	Invalid           []InvalidReport    `json:"invalid,omitempty"`
-	Projects          []string           `json:"projects,omitempty"`
-	CSP               string             `json:"-"`
+	Title                 string                 `json:"title"`
+	Generator             string                 `json:"generator"`
+	Schema                string                 `json:"schema"`
+	GeneratedAt           string                 `json:"generated_at"`
+	DedupePolicy          DedupePolicy           `json:"dedupe_policy"`
+	FleetStatus           FleetStatus            `json:"fleet_status"`
+	Counts                Counts                 `json:"counts"`
+	Reports               []IngestedReport       `json:"reports"`
+	SkippedDuplicates     []SkippedDuplicate     `json:"skipped_duplicates,omitempty"`
+	Invalid               []InvalidReport        `json:"invalid,omitempty"`
+	Projects              []string               `json:"projects,omitempty"`
+	Reproductions         []ReproductionRecord   `json:"reproductions,omitempty"`
+	ReproductionSummary   *ReproductionSummary   `json:"reproduction_summary,omitempty"`
+	HistoricalComparisons []HistoricalComparison `json:"historical_comparisons,omitempty"`
+	CSP                   string                 `json:"-"`
 }
