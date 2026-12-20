@@ -13,16 +13,40 @@ import (
 	"strings"
 )
 
+//go:generate sh -c "rm -f templates/dashboard.css && ../fari/bin/faric css -o templates/dashboard.css templates/dashboard.fari"
+
 //go:embed templates/dashboard.html
-var rawDashboardTemplate string
+var rawDashboardTemplateShell string
+
+//go:embed templates/dashboard.css
+var rawDashboardCSS string
+
+const dashboardStylePlaceholder = "<style>/* @fari:templates/dashboard.css */</style>"
 
 var (
-	dashboardTmpl *template.Template
-	dashboardCSP  string
+	rawDashboardTemplate string
+	dashboardTmpl        *template.Template
+	dashboardCSP         string
 )
 
 func init() {
-	// Verify raw template source contains zero template interpolations inside <style> or <script>.
+	if strings.TrimSpace(rawDashboardCSS) == "" {
+		panic("legatus: embedded templates/dashboard.css is empty")
+	}
+	if strings.Contains(strings.ToLower(rawDashboardCSS), "</style>") {
+		panic("legatus: embedded templates/dashboard.css must not contain </style>")
+	}
+	if strings.Count(rawDashboardTemplateShell, dashboardStylePlaceholder) != 1 {
+		panic("legatus: dashboard.html must contain exactly one Fari stylesheet placeholder")
+	}
+	rawDashboardTemplate = strings.Replace(
+		rawDashboardTemplateShell,
+		dashboardStylePlaceholder,
+		"<style>\n"+rawDashboardCSS+"</style>",
+		1,
+	)
+
+	// Verify assembled template source contains zero template interpolations inside <style> or <script>.
 	if _, err := computeStaticTagSHA256(rawDashboardTemplate, "<style>", "</style>"); err != nil {
 		panic("legatus: invalid embedded dashboard style block: " + err.Error())
 	}

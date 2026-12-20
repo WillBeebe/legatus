@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -712,5 +713,66 @@ func TestRegressionFinding6_DedupeLastCountsConsistentWithRetained(t *testing.T)
 	}
 	if data.SkippedDuplicates[1].DuplicateKind != DuplicateExact || data.SkippedDuplicates[1].RetainedIndex != 3 {
 		t.Fatalf("expected skipped[1] exact of #3, got %+v", data.SkippedDuplicates[1])
+	}
+}
+
+func TestDashboardCSSBackedByFariStylesheet(t *testing.T) {
+	fariSrc, err := os.ReadFile(filepath.Join("templates", "dashboard.fari"))
+	if err != nil {
+		t.Fatalf("read templates/dashboard.fari: %v", err)
+	}
+	if !bytes.HasPrefix(fariSrc, []byte("fari 4\nexport stylesheet dashboard\n")) {
+		t.Fatalf("templates/dashboard.fari must declare fari 4 export stylesheet dashboard")
+	}
+
+	cssBytes, err := os.ReadFile(filepath.Join("templates", "dashboard.css"))
+	if err != nil {
+		t.Fatalf("read templates/dashboard.css: %v", err)
+	}
+	if len(bytes.TrimSpace(cssBytes)) == 0 {
+		t.Fatalf("templates/dashboard.css must not be empty")
+	}
+	if !bytes.Equal(cssBytes, []byte(rawDashboardCSS)) {
+		t.Fatalf("embedded rawDashboardCSS differs from templates/dashboard.css on disk")
+	}
+
+	// Verify rendered dashboard embeds the Fari-compiled CSS inside <style> with zero drift.
+	htmlBytes, err := RenderHTMLBytes(Ingest(nil, Options{Now: fixedClock}))
+	if err != nil {
+		t.Fatalf("RenderHTMLBytes: %v", err)
+	}
+	doc := string(htmlBytes)
+	start := strings.Index(doc, "<style>")
+	end := strings.Index(doc, "</style>")
+	if start < 0 || end <= start {
+		t.Fatalf("missing <style> block in rendered HTML")
+	}
+	renderedStyle := strings.TrimPrefix(doc[start+len("<style>"):end], "\n")
+	if renderedStyle != string(cssBytes) {
+		t.Fatalf("rendered <style> body does not match templates/dashboard.css")
+	}
+
+	// When the sibling fari compiler binary is present, assert check + exact compilation parity.
+	faricPath := filepath.Join("..", "fari", "bin", "faric")
+	if _, err := os.Stat(faricPath); err != nil {
+		if looked, lookErr := exec.LookPath("faric"); lookErr == nil {
+			faricPath = looked
+		} else {
+			return
+		}
+	}
+
+	checkCmd := exec.Command(faricPath, "check", filepath.Join("templates", "dashboard.fari"))
+	if out, err := checkCmd.CombinedOutput(); err != nil {
+		t.Fatalf("faric check templates/dashboard.fari failed: %v\n%s", err, out)
+	}
+
+	cssCmd := exec.Command(faricPath, "css", filepath.Join("templates", "dashboard.fari"))
+	compiled, err := cssCmd.Output()
+	if err != nil {
+		t.Fatalf("faric css templates/dashboard.fari failed: %v", err)
+	}
+	if !bytes.Equal(compiled, cssBytes) {
+		t.Fatalf("templates/dashboard.css is out of sync with faric css templates/dashboard.fari")
 	}
 }

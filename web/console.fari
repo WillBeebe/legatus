@@ -1,0 +1,677 @@
+fari 4
+export web legatus_console
+  title "Legatus — Local Operator Console"
+  style "theme.fari"
+
+  state dedupe_policy = "keep"
+  state triage_events = 0
+
+  store reports limit 256
+    field project text 1..64
+    field status text 1..16
+    field summary text 1..280
+    field source text 1..120
+    field is_ok bool false
+    field is_attention bool false
+    field is_error bool false
+    field duplicate bool false
+    field acknowledged bool false
+  end
+
+  store invalid_inputs limit 128
+    field source text 1..120
+    field code text 1..40
+    field message text 1..240
+    field dismissed bool false
+  end
+
+  seed reports project="nexum" status="ok" summary="All 18 Nexum v3 commitment checks passed." source="fixtures/01-nexum-ok.json" is_ok=true is_attention=false is_error=false duplicate=false acknowledged=false
+  seed reports project="concordia" status="attention" summary="2 policy rules flagged for operator review." source="fixtures/02-concordia-attention.json" is_ok=false is_attention=true is_error=false duplicate=false acknowledged=false
+  seed reports project="speculum" status="error" summary="Deterministic replay mismatch on artifact digest." source="fixtures/03-speculum-error.json" is_ok=false is_attention=false is_error=true duplicate=false acknowledged=false
+  seed reports project="nexum" status="attention" summary="Conflicting duplicate report detected for nexum." source="fixtures/04-nexum-collision.json" is_ok=false is_attention=true is_error=false duplicate=true acknowledged=false
+  seed reports project="fari" status="ok" summary="Fari 4 stylesheet and pure-web console verified cleanly." source="fixtures/05-fari-ok.json" is_ok=true is_attention=false is_error=false duplicate=false acknowledged=false
+
+  seed invalid_inputs source="fixtures/06-invalid-report.json" code="invalid_schema" message="schema must equal agent-report/v1 (isolated before display)" dismissed=false
+
+  action /reports/add
+    param project text 1..64
+    param summary text 1..280
+    param source text 1..120
+    param filter choice all ok attention error duplicate open default all
+    insert reports project=project status="ok" summary=summary source=source is_ok=true is_attention=false is_error=false duplicate=false acknowledged=false
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /reports/ack
+    param id int
+    param filter choice all ok attention error duplicate open default all
+    toggle reports id acknowledged
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /reports/resolve
+    param id int
+    param filter choice all ok attention error duplicate open default all
+    set_field reports id status = "ok"
+    set_field reports id is_ok = true
+    set_field reports id is_attention = false
+    set_field reports id is_error = false
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /reports/warn
+    param id int
+    param filter choice all ok attention error duplicate open default all
+    set_field reports id status = "attention"
+    set_field reports id is_ok = false
+    set_field reports id is_attention = true
+    set_field reports id is_error = false
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /reports/escalate
+    param id int
+    param filter choice all ok attention error duplicate open default all
+    set_field reports id status = "error"
+    set_field reports id is_ok = false
+    set_field reports id is_attention = false
+    set_field reports id is_error = true
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /reports/delete
+    param id int
+    param filter choice all ok attention error duplicate open default all
+    delete reports id
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /reports/clear-acked
+    param filter choice all ok attention error duplicate open default all
+    delete_where reports acknowledged == true
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /policy/set
+    param policy choice keep first last default keep
+    param filter choice all ok attention error duplicate open default all
+    set dedupe_policy = policy
+    inc triage_events
+    redirect "/?filter={filter}"
+  end
+
+  action /invalid/add
+    param source text 1..120
+    param message text 1..240
+    insert invalid_inputs source=source code="invalid_schema" message=message dismissed=false
+    inc triage_events
+    redirect /invalid
+  end
+
+  action /invalid/dismiss
+    param id int
+    toggle invalid_inputs id dismissed
+    inc triage_events
+    redirect /invalid
+  end
+
+  action /invalid/clear
+    delete_where invalid_inputs dismissed == true
+    inc triage_events
+    redirect /invalid
+  end
+
+  page /
+    query filter choice all ok attention error duplicate open default all
+
+    main shell
+      header site-header
+        div header-top
+          div
+            div brand
+              svg 22 22 brand-mark
+                rect 2 2 18 18 4
+                path "M6 11.5l3 3 7-7"
+              end
+              span eyebrow "WillBeebe Agent Ecosystem · Fari 4 Pure Web Console"
+            end
+            h1 heading "Legatus — Local Operator Console"
+          end
+          when count reports is_error > 0
+            span badge badge-error "ERRORS DETECTED"
+          else
+            when count reports is_attention > 0
+              span badge badge-attention "ATTENTION NEEDED"
+            else
+              when count reports > 0
+                span badge badge-ok "ALL SYSTEMS OK"
+              else
+                span badge badge-empty "NO VALID REPORTS"
+              end
+            end
+          end
+        end
+
+        div header-meta
+          div meta-list
+            span "Schema "
+            code meta-code "agent-report/v1"
+            span "Dedupe "
+            code meta-code "{dedupe_policy}"
+            span "Triage actions "
+            code meta-code "{triage_events}"
+            span "CSP "
+            code meta-code "script-src none · zero-JS"
+          end
+          nav nav-tabs
+            a "/" nav-tab is-active
+              text "Reports ({count reports})"
+            end
+            a "/invalid" nav-tab
+              text "Invalid Inputs ({count invalid_inputs !dismissed})"
+            end
+          end
+        end
+      end
+
+      section kpi-grid
+        div kpi-card
+          p kpi-label "Valid Reports"
+          p kpi-value "{count reports}"
+          p kpi-sub "{count reports !acknowledged} unacknowledged"
+        end
+        div kpi-card kpi-ok
+          p kpi-label "OK"
+          p kpi-value "{count reports is_ok}"
+          p kpi-sub "Healthy checks"
+        end
+        div kpi-card kpi-attention
+          p kpi-label "Attention"
+          p kpi-value "{count reports is_attention}"
+          p kpi-sub "Warnings / review"
+        end
+        div kpi-card kpi-error
+          p kpi-label "Error"
+          p kpi-value "{count reports is_error}"
+          p kpi-sub "Failed checks"
+        end
+        div kpi-card kpi-dup
+          p kpi-label "Duplicates"
+          p kpi-value "{count reports duplicate}"
+          p kpi-sub "Policy: {dedupe_policy}"
+        end
+        div kpi-card kpi-invalid
+          p kpi-label "Invalid Inputs"
+          p kpi-value "{count invalid_inputs !dismissed}"
+          p kpi-sub "Isolated before display"
+        end
+      end
+
+      when count reports duplicate > 0
+        div callout callout-dup
+          span "Duplicate reports detected: {count reports duplicate} report(s) share a project key under active dedupe policy ({dedupe_policy})."
+        end
+      end
+
+      when count invalid_inputs !dismissed > 0
+        div callout callout-invalid
+          span "Invalid inputs isolated: {count invalid_inputs !dismissed} input(s) failed schema validation and are held outside the healthy report list."
+          link "/invalid" callout-link "Inspect rejected inputs"
+        end
+      end
+
+      section panel
+        div toolbar-row
+          nav filter-nav
+            a "/?filter=all" filter-chip
+              flag is-active filter == "all"
+              text "All ({count reports})"
+            end
+            a "/?filter=ok" filter-chip
+              flag is-active filter == "ok"
+              text "OK ({count reports is_ok})"
+            end
+            a "/?filter=attention" filter-chip
+              flag is-active filter == "attention"
+              text "Attention ({count reports is_attention})"
+            end
+            a "/?filter=error" filter-chip
+              flag is-active filter == "error"
+              text "Error ({count reports is_error})"
+            end
+            a "/?filter=duplicate" filter-chip
+              flag is-active filter == "duplicate"
+              text "Duplicates ({count reports duplicate})"
+            end
+            a "/?filter=open" filter-chip
+              flag is-active filter == "open"
+              text "Open ({count reports !acknowledged})"
+            end
+          end
+
+          div policy-group
+            span policy-label "Dedupe:"
+            form /policy/set inline-form
+              hidden policy "keep"
+              hidden filter "{filter}"
+              submit btn btn-sm "Set dedupe policy to keep"
+                flag btn-active dedupe_policy == "keep"
+                pressed dedupe_policy == "keep"
+                text "keep"
+              end
+            end
+            form /policy/set inline-form
+              hidden policy "first"
+              hidden filter "{filter}"
+              submit btn btn-sm "Set dedupe policy to first"
+                flag btn-active dedupe_policy == "first"
+                pressed dedupe_policy == "first"
+                text "first"
+              end
+            end
+            form /policy/set inline-form
+              hidden policy "last"
+              hidden filter "{filter}"
+              submit btn btn-sm "Set dedupe policy to last"
+                flag btn-active dedupe_policy == "last"
+                pressed dedupe_policy == "last"
+                text "last"
+              end
+            end
+          end
+        end
+
+        form /reports/add ingest-form
+          input project "Project (e.g. probatio)" required max 64 field-input
+          input summary "Report summary" required max 280 field-input
+          input source "Source path (e.g. reports/probatio.json)" required max 120 field-input
+          hidden filter "{filter}"
+          button btn btn-primary "Ingest report"
+        end
+      end
+
+      when filter == "all"
+        when count reports == 0
+          p empty-state "No reports ingested yet. Add an agent-report/v1 entry above."
+        else
+          ul report-list
+            each r in reports
+              li report-card
+                flag is-ok r.is_ok
+                flag is-attention r.is_attention
+                flag is-error r.is_error
+                flag is-acked r.acknowledged
+                div card-header
+                  div card-title-group
+                    when r.is_ok
+                      span badge badge-ok "OK"
+                    end
+                    when r.is_attention
+                      span badge badge-attention "ATTENTION"
+                    end
+                    when r.is_error
+                      span badge badge-error "ERROR"
+                    end
+                    h3 project-name "{r.project}"
+                    when r.duplicate
+                      span badge badge-dup "Duplicate project"
+                    end
+                    when r.acknowledged
+                      span badge badge-acked "Acknowledged"
+                    end
+                  end
+                  span card-index "Input #{r.id}"
+                end
+                p card-summary "{r.summary}"
+                div card-footer
+                  span provenance "Source: {r.source}"
+                  div card-actions
+                    form /reports/ack inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      submit btn btn-sm "Toggle acknowledgement for {r.project}"
+                        pressed r.acknowledged
+                        when r.acknowledged
+                          text "Reopen"
+                        else
+                          text "Acknowledge"
+                        end
+                      end
+                    end
+                    form /reports/resolve inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Mark OK"
+                    end
+                    form /reports/warn inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Flag Attention"
+                    end
+                    form /reports/escalate inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Escalate Error"
+                    end
+                    form /reports/delete inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm btn-danger "Remove"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      when filter == "ok"
+        when count reports is_ok == 0
+          p empty-state "No OK reports in the console."
+        else
+          ul report-list
+            each r in reports where is_ok == true
+              li report-card is-ok
+                flag is-acked r.acknowledged
+                div card-header
+                  div card-title-group
+                    span badge badge-ok "OK"
+                    h3 project-name "{r.project}"
+                    when r.acknowledged
+                      span badge badge-acked "Acknowledged"
+                    end
+                  end
+                  span card-index "Input #{r.id}"
+                end
+                p card-summary "{r.summary}"
+                div card-footer
+                  span provenance "Source: {r.source}"
+                  div card-actions
+                    form /reports/ack inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Toggle Ack"
+                    end
+                    form /reports/warn inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Flag Attention"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      when filter == "attention"
+        when count reports is_attention == 0
+          p empty-state "No attention reports pending review."
+        else
+          ul report-list
+            each r in reports where is_attention == true
+              li report-card is-attention
+                flag is-acked r.acknowledged
+                div card-header
+                  div card-title-group
+                    span badge badge-attention "ATTENTION"
+                    h3 project-name "{r.project}"
+                    when r.duplicate
+                      span badge badge-dup "Duplicate project"
+                    end
+                  end
+                  span card-index "Input #{r.id}"
+                end
+                p card-summary "{r.summary}"
+                div card-footer
+                  span provenance "Source: {r.source}"
+                  div card-actions
+                    form /reports/resolve inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Mark OK"
+                    end
+                    form /reports/escalate inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Escalate Error"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      when filter == "error"
+        when count reports is_error == 0
+          p empty-state "No error reports detected."
+        else
+          ul report-list
+            each r in reports where is_error == true
+              li report-card is-error
+                flag is-acked r.acknowledged
+                div card-header
+                  div card-title-group
+                    span badge badge-error "ERROR"
+                    h3 project-name "{r.project}"
+                  end
+                  span card-index "Input #{r.id}"
+                end
+                p card-summary "{r.summary}"
+                div card-footer
+                  span provenance "Source: {r.source}"
+                  div card-actions
+                    form /reports/resolve inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Mark OK"
+                    end
+                    form /reports/ack inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Toggle Ack"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      when filter == "duplicate"
+        when count reports duplicate == 0
+          p empty-state "No duplicate project reports recorded."
+        else
+          ul report-list
+            each r in reports where duplicate == true
+              li report-card
+                flag is-ok r.is_ok
+                flag is-attention r.is_attention
+                flag is-error r.is_error
+                div card-header
+                  div card-title-group
+                    span badge badge-dup "Duplicate project"
+                    h3 project-name "{r.project}"
+                  end
+                  span card-index "Input #{r.id}"
+                end
+                p card-summary "{r.summary}"
+                div card-footer
+                  span provenance "Source: {r.source}"
+                  div card-actions
+                    form /reports/delete inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm btn-danger "Remove"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      when filter == "open"
+        when count reports !acknowledged == 0
+          p empty-state "All reports have been acknowledged."
+        else
+          ul report-list
+            each r in reports where acknowledged == false
+              li report-card
+                flag is-ok r.is_ok
+                flag is-attention r.is_attention
+                flag is-error r.is_error
+                div card-header
+                  div card-title-group
+                    when r.is_ok
+                      span badge badge-ok "OK"
+                    end
+                    when r.is_attention
+                      span badge badge-attention "ATTENTION"
+                    end
+                    when r.is_error
+                      span badge badge-error "ERROR"
+                    end
+                    h3 project-name "{r.project}"
+                  end
+                  span card-index "Input #{r.id}"
+                end
+                p card-summary "{r.summary}"
+                div card-footer
+                  span provenance "Source: {r.source}"
+                  div card-actions
+                    form /reports/ack inline-form
+                      hidden id "{r.id}"
+                      hidden filter "{filter}"
+                      button btn btn-sm "Acknowledge"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      footer site-footer
+        span "Legatus Pure-Fari 4 Console · stdlib Go · zero JavaScript · CrossOriginProtection"
+        when count reports acknowledged > 0
+          form /reports/clear-acked inline-form
+            hidden filter "{filter}"
+            button btn btn-sm btn-danger "Clear acknowledged ({count reports acknowledged})"
+          end
+        end
+      end
+    end
+  end
+
+  page /invalid
+    title "Legatus — Invalid & Rejected Inputs"
+
+    main shell
+      header site-header
+        div header-top
+          div
+            div brand
+              svg 22 22 brand-mark
+                rect 2 2 18 18 4
+                path "M7 7l8 8"
+                path "M15 7l-8 8"
+              end
+              span eyebrow "Legatus Diagnostics · Isolated Inputs"
+            end
+            h1 heading "Invalid & Rejected Inputs"
+          end
+          span badge badge-invalid "{count invalid_inputs !dismissed} ACTIVE"
+        end
+
+        div header-meta
+          div meta-list
+            span "Total recorded "
+            code meta-code "{count invalid_inputs}"
+            span "Dismissed "
+            code meta-code "{count invalid_inputs dismissed}"
+          end
+          nav nav-tabs
+            a "/" nav-tab
+              text "Reports ({count reports})"
+            end
+            a "/invalid" nav-tab is-active
+              text "Invalid Inputs ({count invalid_inputs !dismissed})"
+            end
+          end
+        end
+      end
+
+      section panel
+        h2 panel-title "Record Isolated Validation Failure"
+        form /invalid/add ingest-form
+          input source "Rejected source path" required max 120 field-input
+          input message "Validation error diagnostic" required max 240 field-input
+          button btn btn-primary "Record failure"
+        end
+      end
+
+      when count invalid_inputs == 0
+        p empty-state "No rejected inputs recorded. All ingested files satisfied agent-report/v1."
+      else
+        ul report-list
+          each inv in invalid_inputs
+            li invalid-card
+              flag is-dismissed inv.dismissed
+              div card-header
+                div card-title-group
+                  span badge badge-invalid "{inv.code}"
+                  h3 project-name "{inv.source}"
+                  when inv.dismissed
+                    span badge badge-acked "Dismissed"
+                  end
+                end
+                span card-index "Rejected #{inv.id}"
+              end
+              p invalid-message "{inv.message}"
+              div card-footer
+                span provenance "Isolated before display · agent-report/v1 guard"
+                div card-actions
+                  form /invalid/dismiss inline-form
+                    hidden id "{inv.id}"
+                    submit btn btn-sm "Toggle dismissal for {inv.source}"
+                      pressed inv.dismissed
+                      when inv.dismissed
+                        text "Restore"
+                      else
+                        text "Dismiss"
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      footer site-footer
+        link "/" nav-tab "Back to Reports"
+        when count invalid_inputs dismissed > 0
+          form /invalid/clear inline-form
+            button btn btn-sm btn-danger "Clear dismissed ({count invalid_inputs dismissed})"
+          end
+        end
+      end
+    end
+  end
+end
