@@ -289,9 +289,9 @@ export web legatus_console
         end
 
         form /reports/add ingest-form
-          input project "Project (e.g. probatio)" required max 64 field-input
+          input project "Project (e.g. vestigium)" required max 64 field-input
           input summary "Report summary" required max 280 field-input
-          input source "Source path (e.g. reports/probatio.json)" required max 120 field-input
+          input source "Source path (e.g. reports/vestigium.json)" required max 120 field-input
           hidden filter "{filter}"
           button btn btn-primary "Ingest report"
         end

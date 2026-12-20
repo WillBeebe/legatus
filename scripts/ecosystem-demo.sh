@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ecosystem-demo.sh — Run all nine local WillBeebe agent ecosystem module demos,
+# ecosystem-demo.sh — Run all seven local WillBeebe agent ecosystem module demos,
 # validate each stdout payload strictly against agent-report/v1, and render a
 # standalone offline HTML dashboard via Legatus.
 #
@@ -21,13 +21,11 @@
 
 set -euo pipefail
 
-# Canonical ordered list of the nine standalone ecosystem Go repositories.
+# Canonical ordered list of the seven standalone ecosystem Go repositories.
 PROJECTS=(
   vestigium
   forum
-  probatio
   pactum
-  posta
   speculum
   fabrica
   legatus
@@ -37,7 +35,7 @@ PROJECTS=(
 # Resolve absolute directory containing this script without relying on GNU readlink -f.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Detect default parent directory containing the nine sibling checkouts:
+# Detect default parent directory containing the seven sibling checkouts:
 # - When installed at <root>/legatus/scripts/ecosystem-demo.sh -> <root>
 # - When staged at    <root>/integration/ecosystem-demo.sh     -> <root>
 detect_default_root() {
@@ -62,12 +60,12 @@ usage() {
   cat <<'EOF'
 Usage: ecosystem-demo.sh [options]
 
-Runs `go run ./cmd/<project> demo` across all nine local sibling ecosystem repos,
+Runs `go run ./cmd/<project> demo` across all seven local sibling ecosystem repos,
 validates that each emits exactly one valid agent-report/v1 JSON object on stdout,
 and renders an offline HTML dashboard with `go run ./cmd/legatus render`.
 
 Options:
-  --root DIR       Parent directory containing all 9 local sibling checkouts.
+  --root DIR       Parent directory containing all 7 local sibling checkouts.
                    Defaults to $ECOSYSTEM_ROOT, or auto-detected from script path.
   --out-dir DIR    Directory for validated JSON reports, stderr logs, and default HTML.
                    Defaults to a new temporary directory under ${TMPDIR:-/tmp}.
@@ -87,8 +85,8 @@ Environment overrides:
   PYTHON_BIN       Python 3 executable for JSON validation (default: "python3").
 
 Expected sibling checkouts under --root:
-  vestigium, forum, probatio, pactum, posta,
-  speculum, fabrica, legatus, concordia
+  vestigium, forum, pactum, speculum,
+  fabrica, legatus, concordia
 EOF
 }
 
@@ -171,7 +169,7 @@ if [ ! -d "$ROOT_DIR" ]; then
 fi
 ROOT_DIR="$(cd "$ROOT_DIR" && pwd)"
 
-# Pre-flight verify that all nine local sibling checkouts are present.
+# Pre-flight verify that all seven local sibling checkouts are present.
 MISSING_PROJECTS=()
 for project in "${PROJECTS[@]}"; do
   proj_dir="${ROOT_DIR}/${project}"
@@ -296,7 +294,7 @@ echo ""
 REPORT_FILES=()
 FAILED_PROJECTS=()
 
-# Run each of the nine sibling module demos in canonical order and validate stdout.
+# Run each of the seven sibling module demos in canonical order and validate stdout.
 for project in "${PROJECTS[@]}"; do
   proj_dir="${ROOT_DIR}/${project}"
   report_file="${REPORTS_DIR}/${project}.json"
@@ -340,7 +338,7 @@ if [ "${#FAILED_PROJECTS[@]}" -gt 0 ]; then
   exit 1
 fi
 
-# Pass all nine validated reports to Legatus to render a standalone offline HTML dashboard.
+# Pass all seven validated reports to Legatus to render a standalone offline HTML dashboard.
 render_stderr="${LOGS_DIR}/legatus-render.stderr.log"
 render_rc=0
 (

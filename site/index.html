@@ -175,7 +175,7 @@ A Legatus page is a local summary. Verify signed evidence separately before rely
       <a class="more inspect-link" href="#inspector/page">Inspect evidence →</a>
     </div>
   </div>
-  <div class="foot between"><a href="https://github.com/WillBeebe/legatus/blob/main/docs/demo.md" target="_blank" rel="noopener">View the nine-project demo ↗</a><a href="#guide">Run it locally →</a></div>
+  <div class="foot between"><a href="https://github.com/WillBeebe/legatus/blob/main/docs/demo.md" target="_blank" rel="noopener">View the seven-project demo ↗</a><a href="#guide">Run it locally →</a></div>
   <div class="features"><div><h3>Provenance on every row</h3><p>Source path, SHA-256 digest, byte size and ingestion time are recorded for each input, so a report can be traced back to its file.</p></div><div><h3>Safe with untrusted input</h3><p>Strict UTF-8, duplicate-key rejection, a nesting limit and contextual escaping. The fixtures include an XSS payload on purpose.</p></div><div><h3>Nothing to phone home</h3><p>Standard library only. Zero network calls and zero external assets, in the tool and in the page it writes.</p></div></div>
 </section>
 
@@ -238,7 +238,7 @@ A Legatus page is a local summary. Verify signed evidence separately before rely
       </div>
     </div>
   </div>
-  <div class="notes"><details><summary>Which tools print agent-report/v1?</summary><p>The nine-project demo runs Speculum, Vestigium, Concordia, Legatus, Fabrica, Probatio, Pactum, Posta and the Forum CLI. Run an individual demo with <code>go run ./cmd/&lt;project&gt; demo</code>. Standard output contains one JSON object and diagnostics go to standard error.</p></details><details><summary>Can a report authorize work?</summary><p>No. A status field cannot authorize a task or authenticate a claim. A Legatus report is a local summary. Use the signed handoff and independent pins when relying on a result.</p></details><details><summary>How are duplicates handled?</summary><p>Legatus detects exact and conflicting duplicate reports. <code>-dedupe keep</code> keeps them on the page, and <code>validate -no-duplicates</code> rejects them.</p></details><details><summary>What are the limits?</summary><p>Milestone 1 renders static snapshots. There is no live daemon, no signature verification and no history between runs. Each input is one JSON document. Arrays and NDJSON streams are rejected.</p></details></div>
+  <div class="notes"><details><summary>Which tools print agent-report/v1?</summary><p>The seven-project demo runs Speculum, Vestigium, Concordia, Legatus, Fabrica, Pactum and the Forum CLI. Run an individual demo with <code>go run ./cmd/&lt;project&gt; demo</code>. Standard output contains one JSON object and diagnostics go to standard error.</p></details><details><summary>Can a report authorize work?</summary><p>No. A status field cannot authorize a task or authenticate a claim. A Legatus report is a local summary. Use the signed handoff and independent pins when relying on a result.</p></details><details><summary>How are duplicates handled?</summary><p>Legatus detects exact and conflicting duplicate reports. <code>-dedupe keep</code> keeps them on the page, and <code>validate -no-duplicates</code> rejects them.</p></details><details><summary>What are the limits?</summary><p>Milestone 1 renders static snapshots. There is no live daemon, no signature verification and no history between runs. Each input is one JSON document. Arrays and NDJSON streams are rejected.</p></details></div>
 </section>
 
 <section class="view" id="guide" aria-label="Guide">

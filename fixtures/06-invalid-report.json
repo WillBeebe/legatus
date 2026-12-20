@@ -1,6 +1,6 @@
 {
   "schema": "agent-report/v1",
-  "project": "posta",
+  "project": "pactum",
   "status": "warning",
   "summary": "Invalid status value 'warning' should be rejected and isolated by Legatus.",
   "result": {

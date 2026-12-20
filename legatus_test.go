@@ -25,7 +25,7 @@ func fixedClock() time.Time {
 func TestParseReportValidAndPrecision(t *testing.T) {
 	raw := []byte(`{
 		"schema": "agent-report/v1",
-		"project": "probatio",
+		"project": "vestigium",
 		"status": "ok",
 		"summary": "All 12 deterministic invariants passed.",
 		"result": {
@@ -40,7 +40,7 @@ func TestParseReportValidAndPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseReport failed: code=%s err=%v", code, err)
 	}
-	if rep.Schema != SchemaVersion || rep.Project != "probatio" || rep.Status != StatusOK {
+	if rep.Schema != SchemaVersion || rep.Project != "vestigium" || rep.Status != StatusOK {
 		t.Fatalf("unexpected report fields: %+v", rep)
 	}
 	if len(extraKeys) != 1 || extraKeys[0] != "extra_meta" {

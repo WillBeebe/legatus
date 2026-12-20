@@ -102,7 +102,7 @@ func SyntheticDemoInputs() []Input {
 		},
 		{
 			Source: "synthetic/broken-input.json",
-			Data:   []byte(`{"schema":"agent-report/v1","project":"posta","status":"unknown_status","summary":"Broken status","result":{}}`),
+			Data:   []byte(`{"schema":"agent-report/v1","project":"pactum","status":"unknown_status","summary":"Broken status","result":{}}`),
 		},
 	}
 }

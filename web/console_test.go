@@ -99,9 +99,9 @@ func TestConsoleFiltersTriageAndXSSEscaping(t *testing.T) {
 	// Ingest a new report containing raw XSS payload and confirm strict escaping.
 	xss := `<script>alert("xss")</script>`
 	addRec := doPost(t, srv, "/reports/add", url.Values{
-		"project": {"probatio"},
+		"project": {"vestigium"},
 		"summary": {"Checked " + xss},
-		"source":  {"reports/probatio.json"},
+		"source":  {"reports/vestigium.json"},
 		"filter":  {"all"},
 	})
 	if addRec.Code != http.StatusSeeOther || addRec.Header().Get("Location") != "/?filter=all" {
