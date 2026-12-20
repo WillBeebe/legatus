@@ -70,7 +70,7 @@ Legatus natively extracts and verifies Speculum reproduction data with **zero ex
 
 - **Supported Wire Formats**:
   - Classic two-party comparisons (`speculum/comparison-report/v1`), `speculum demo` dual-case results, `speculum verify` single-attestation reports, and legacy `speculum` `agent-report/v1` payloads.
-  - Multi-builder k-of-n quorum reports (`speculum/quorum-report/v1`), Testis `QuorumResult` (`testis/quorum-result/v1`), and Nectere reproduction receipts (`nectere/reproduction-receipt/v1`).
+  - Multi-builder k-of-n quorum reports (`speculum/quorum-report/v1`), `speculum/witness` quorum results (`testis/quorum-result/v1` wire format), and Nectere reproduction receipts (`nectere/reproduction-receipt/v1`).
   - Portable `.speculum` ZIP capsules (`speculum/capsule/v1`) and `speculum inspect` / `verify` / `disclose` outputs, with pure-stdlib verification of ZIP path/size/symlink safety, zero undeclared files, canonical `tree_sha256`, `disclosure/redactions.json` commitments, `.farix` encrypted slots, and `.faris` (`fari/file/signed/v1`) Ed25519 seals + footer SHA-256 checksums.
 - **8-State Lifecycle Badges (`#reproduction-explorer`)**: Displays and filters across all eight Speculum verdicts (`reproduced`, `signed_mismatch`, `unverifiable`, `unavailable`, `inconclusive`, `stale`, `expired`, `revoked`), plus verification mode (`byte`, `structural`, `behavioral`, `numerical`, `statistical`, `environment`, `provenance`), k-of-n quorum status, anti-Sybil independence badges (`Independent`, `Anti-Sybil: Same Operator`, `Anti-Sybil: Same Host`, `Distinct Keys Only`), and selective disclosure state (`Full`, `Redacted`, `Encrypted` with `.farix`/redaction counts).
 - **Multi-Run Historical Comparison (`#historical-comparison`)**: Groups runs by `(ArtifactName, SourceRevision)` sorted chronologically to highlight verdict transitions (`new`, `unchanged`, `improved`, `regressed`), state regressions, artifact SHA-256 digest flips, verification method changes, and build environment/toolchain drift across runs.
@@ -133,7 +133,7 @@ go run ./cmd/legatus render \
   fixtures/*.json
 ```
 
-Or run the dedicated `repro` subcommand to inspect `.speculum` capsules, standalone Speculum/Testis/Nectere JSON reports, and historical diffs (emitting `agent-report/v1` JSON or human-readable text, and optionally rendering an offline HTML dashboard with `-out`):
+Or run the dedicated `repro` subcommand to inspect `.speculum` capsules, standalone Speculum/witness/Nectere JSON reports, and historical diffs (emitting `agent-report/v1` JSON or human-readable text, and optionally rendering an offline HTML dashboard with `-out`):
 
 ```bash
 go run ./cmd/legatus repro -dir ./repro-history -format text
