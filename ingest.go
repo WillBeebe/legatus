@@ -528,6 +528,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 	cfg := opts.normalized()
 	nowTime := cfg.Now().UTC()
 	nowUTC := nowTime.Format(time.RFC3339)
+	verIdx := indexVerificationMaps(cfg.VerificationMaps)
 
 	allValid := make([]IngestedReport, 0, len(inputs))
 	resultMapsByIndex := make(map[int]map[string]any, len(inputs))
@@ -611,6 +612,8 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		canonSum := sha256.Sum256(canonBytes)
 		canonHex := hex.EncodeToString(canonSum[:])
 
+		verification := resolveReportVerification(in, rawHex, sizeBytes, source, verIdx)
+
 		var (
 			prettyResult string
 			fields       []EvidenceField
@@ -628,7 +631,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 			if len(preview) > maxPreviewFields {
 				preview = preview[:maxPreviewFields]
 			}
-			searchIndex = buildSearchIndex(rep, source, fields)
+			searchIndex = buildSearchIndex(rep, source, verification, fields)
 		}
 
 		normProject := strings.ToLower(strings.TrimSpace(rep.Project))
@@ -642,6 +645,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 				SizeBytes:       sizeBytes,
 				IngestedAt:      nowUTC,
 			},
+			Verification:      verification,
 			NormalizedProject: normProject,
 			EvidenceFields:    fields,
 			PreviewFields:     preview,
@@ -773,6 +777,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		SkippedDuplicates:     len(skipped),
 		Invalid:               len(invalid),
 	}
+	var verCounts VerificationCounts
 	for _, r := range displayed {
 		switch r.Report.Status {
 		case StatusOK:
@@ -781,6 +786,18 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 			counts.Attention++
 		case StatusError:
 			counts.Error++
+		}
+		switch r.Verification.State {
+		case VerificationCurrent:
+			verCounts.Current++
+		case VerificationHistoricalOnly:
+			verCounts.HistoricalOnly++
+		case VerificationUnsigned:
+			verCounts.Unsigned++
+		case VerificationTrustOutOfDate:
+			verCounts.TrustOutOfDate++
+		default:
+			verCounts.Invalid++
 		}
 	}
 
@@ -794,6 +811,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		DedupePolicy:          cfg.Dedupe,
 		FleetStatus:           fleet,
 		Counts:                counts,
+		VerificationCounts:    verCounts,
 		Reports:               displayed,
 		SkippedDuplicates:     skipped,
 		Invalid:               invalid,
@@ -1104,11 +1122,19 @@ func summarizeComplex(v any) string {
 	}
 }
 
-func buildSearchIndex(rep Report, source string, fields []EvidenceField) string {
+func buildSearchIndex(rep Report, source string, ver ReportVerification, fields []EvidenceField) string {
 	var b strings.Builder
 	b.WriteString(strings.ToLower(rep.Project))
 	b.WriteByte(' ')
 	b.WriteString(strings.ToLower(string(rep.Status)))
+	b.WriteByte(' ')
+	b.WriteString(strings.ToLower(string(ver.State)))
+	b.WriteByte(' ')
+	b.WriteString(strings.ToLower(ver.State.Label()))
+	if ver.SignerID != "" {
+		b.WriteByte(' ')
+		b.WriteString(strings.ToLower(ver.SignerID))
+	}
 	b.WriteByte(' ')
 	b.WriteString(strings.ToLower(rep.Summary))
 	b.WriteByte(' ')

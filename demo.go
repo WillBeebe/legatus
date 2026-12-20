@@ -207,7 +207,8 @@ func BuildSelfReport(mode string, data DashboardData, outputPath string, htmlByt
 			string(StatusAttention): data.Counts.Attention,
 			string(StatusError):     data.Counts.Error,
 		},
-		"projects": data.Projects,
+		"verification_counts": data.VerificationCounts,
+		"projects":            data.Projects,
 	}
 	if outputPath != "" {
 		resultMap["output_path"] = outputPath

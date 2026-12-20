@@ -362,6 +362,13 @@
             <button type="button" class="btn filter-btn" data-filter="error" aria-pressed="false">Error ({{.Counts.Error}})</button>
             <button type="button" class="btn filter-btn" data-filter="duplicate" aria-pressed="false">Duplicates</button>
           </div>
+          <div class="filter-group" role="group" aria-label="Filter reports by cryptographic verification">
+            <button type="button" class="btn filter-btn" data-filter="verify:current" aria-pressed="false">Current ({{.VerificationCounts.Current}})</button>
+            <button type="button" class="btn filter-btn" data-filter="verify:historical_only" aria-pressed="false">Historical Only ({{.VerificationCounts.HistoricalOnly}})</button>
+            <button type="button" class="btn filter-btn" data-filter="verify:unsigned" aria-pressed="false">Unsigned ({{.VerificationCounts.Unsigned}})</button>
+            <button type="button" class="btn filter-btn" data-filter="verify:invalid" aria-pressed="false">Invalid Sig ({{.VerificationCounts.Invalid}})</button>
+            <button type="button" class="btn filter-btn" data-filter="verify:trust_out_of_date" aria-pressed="false">Trust Out of Date ({{.VerificationCounts.TrustOutOfDate}})</button>
+          </div>
         </div>
         <div class="toolbar-footer">
           <span id="filter-status" role="status" aria-live="polite">Showing {{len .Reports}} of {{len .Reports}} reports</span>
@@ -390,6 +397,7 @@
         {{range .Reports}}
         <article class="report-card status-{{.Report.Status}}"
                  data-status="{{.Report.Status}}"
+                 data-verification="{{.Verification.State}}"
                  data-duplicate="{{.DuplicateFilterTag}}"
                  data-search="{{.SearchIndex}}">
           <div class="card-header">
@@ -397,6 +405,10 @@
               <span class="badge badge-{{.Report.Status}}" aria-label="Status {{.Report.Status.Label}}">
                 <span aria-hidden="true">{{.Report.Status.Symbol}}</span>
                 <span>{{.Report.Status.Label}}</span>
+              </span>
+              <span class="badge {{.Verification.State.BadgeClass}}" aria-label="Verification {{.Verification.State.Label}}" title="{{.Verification.State.AuthorityNote}}">
+                <span aria-hidden="true">{{.Verification.State.Symbol}}</span>
+                <span>{{.Verification.State.Label}}</span>
               </span>
               <h3 class="project-name">{{.Report.Project}}</h3>
               {{if .DuplicateBadge}}
@@ -484,6 +496,58 @@
                     <th scope="row">Schema</th>
                     <td>{{.Report.Schema}}</td>
                   </tr>
+                  <tr>
+                    <th scope="row">Verification State</th>
+                    <td>{{.Verification.State}} ({{.Verification.State.Label}}) — {{.Verification.State.AuthorityNote}}</td>
+                  </tr>
+                  {{if .Verification.PacketID}}
+                  <tr>
+                    <th scope="row">Attestation Packet ID</th>
+                    <td>{{.Verification.PacketID}}</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.SignerID}}
+                  <tr>
+                    <th scope="row">Verified Signer ID</th>
+                    <td>{{.Verification.SignerID}}</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.Domain}}
+                  <tr>
+                    <th scope="row">Trust Context</th>
+                    <td>domain={{.Verification.Domain}}{{if .Verification.Principal}} · principal={{.Verification.Principal}}{{end}}{{if .Verification.Role}} · role={{.Verification.Role}}{{end}}{{if .Verification.Scope}} · scope={{.Verification.Scope}}{{end}}{{if .Verification.Audience}} · audience={{.Verification.Audience}}{{end}}</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.CheckedHeadSeq}}
+                  <tr>
+                    <th scope="row">Checked Trust Head</th>
+                    <td>seq {{.Verification.CheckedHeadSeq}} ({{.Verification.CheckedHeadHash}})</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.SignedAtUTC}}
+                  <tr>
+                    <th scope="row">Signed At (UTC)</th>
+                    <td>{{.Verification.SignedAtUTC}}</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.HasTimeBracket}}
+                  <tr>
+                    <th scope="row">Independent Time Bracket</th>
+                    <td>[{{.Verification.EarliestUTC}}, {{.Verification.LatestUTC}}] ({{.Verification.Witnesses}} clock witness{{if ne .Verification.Witnesses 1}}es{{end}}{{if .Verification.ProfileSHA256}} · profile {{.Verification.ProfileSHA256}}{{end}})</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.FailureCode}}
+                  <tr>
+                    <th scope="row">Verification Failure Code</th>
+                    <td>{{.Verification.FailureCode}}</td>
+                  </tr>
+                  {{end}}
+                  {{if .Verification.Detail}}
+                  <tr>
+                    <th scope="row">Verification Detail</th>
+                    <td>{{.Verification.Detail}}</td>
+                  </tr>
+                  {{end}}
                   {{if .IsDuplicate}}
                   <tr>
                     <th scope="row">Duplicate Reference</th>
@@ -687,7 +751,17 @@
     matchFilter: function (card, active) {
       var status = card.getAttribute("data-status") || "";
       var dup = card.getAttribute("data-duplicate") || "";
-      return active === "all" || (active === "duplicate" ? dup === "duplicate" : status === active);
+      var ver = card.getAttribute("data-verification") || "";
+      if (active === "all") {
+        return true;
+      }
+      if (active === "duplicate") {
+        return dup === "duplicate";
+      }
+      if (active.indexOf("verify:") === 0) {
+        return ver === active.slice(7);
+      }
+      return status === active;
     }
   });
 

@@ -204,6 +204,36 @@ export stylesheet dashboard
     border_color = "var(--accent-border)"
   end
 
+  rule ".badge-verify-current"
+    color = "#0f5132"
+    background = "#e6f9ee"
+    border_color = "#6fd098"
+  end
+
+  rule ".badge-verify-historical_only"
+    color = "#0c4a6e"
+    background = "#e0f2fe"
+    border_color = "#7dd3fc"
+  end
+
+  rule ".badge-verify-unsigned"
+    color = "var(--text-secondary)"
+    background = "var(--bg-subtle)"
+    border_color = "var(--border-strong)"
+  end
+
+  rule ".badge-verify-invalid"
+    color = "var(--err-text)"
+    background = "var(--err-bg)"
+    border_color = "var(--err-border)"
+  end
+
+  rule ".badge-verify-trust_out_of_date"
+    color = "var(--attn-text)"
+    background = "var(--attn-bg)"
+    border_color = "var(--attn-border)"
+  end
+
   rule ".badge.repro-reproduced"
     color = "var(--ok-text)"
     background = "var(--ok-bg)"

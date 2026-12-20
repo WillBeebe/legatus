@@ -178,6 +178,31 @@ h1 {
   background: var(--accent-bg);
   border-color: var(--accent-border);
 }
+.badge-verify-current {
+  color: #0f5132;
+  background: #e6f9ee;
+  border-color: #6fd098;
+}
+.badge-verify-historical_only {
+  color: #0c4a6e;
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+}
+.badge-verify-unsigned {
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+.badge-verify-invalid {
+  color: var(--err-text);
+  background: var(--err-bg);
+  border-color: var(--err-border);
+}
+.badge-verify-trust_out_of_date {
+  color: var(--attn-text);
+  background: var(--attn-bg);
+  border-color: var(--attn-border);
+}
 .badge.repro-reproduced {
   color: var(--ok-text);
   background: var(--ok-bg);

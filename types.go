@@ -139,22 +139,26 @@ type Report struct {
 }
 
 // Input represents a single raw report source to ingest.
+// Verification is an optional trusted local process input supplied by an
+// independent verifier; Legatus never reads verification claims from Data.
 type Input struct {
-	Source string
-	Data   []byte
-	Err    error // Optional pre-existing read error (e.g., unreadable path)
+	Source       string
+	Data         []byte
+	Err          error // Optional pre-existing read error (e.g., unreadable path)
+	Verification *ReportVerification
 }
 
 // Options configures report ingestion and dashboard generation.
 type Options struct {
-	Title          string
-	Dedupe         DedupePolicy
-	MaxInputBytes  int64
-	MaxJSONDepth   int
-	MaxPrettyBytes int
-	SkipFormatting bool
-	SpeculumInputs []Input
-	Now            func() time.Time
+	Title            string
+	Dedupe           DedupePolicy
+	MaxInputBytes    int64
+	MaxJSONDepth     int
+	MaxPrettyBytes   int
+	SkipFormatting   bool
+	SpeculumInputs   []Input
+	VerificationMaps []VerificationMap
+	Now              func() time.Time
 }
 
 func (o Options) normalized() Options {
@@ -214,22 +218,24 @@ type EvidenceField struct {
 	SummaryVal string `json:"summary_val"`
 }
 
-// IngestedReport combines a validated Report with provenance, duplicate metadata,
+// IngestedReport combines a validated Report with provenance, cryptographic
+// verification state (strictly separate from Report.Status), duplicate metadata,
 // and structured evidence prepared for safe rendering.
 type IngestedReport struct {
-	Report            Report          `json:"report"`
-	Provenance        Provenance      `json:"provenance"`
-	NormalizedProject string          `json:"normalized_project"`
-	DuplicateKind     DuplicateKind   `json:"duplicate_kind,omitempty"`
-	DuplicateOfIndex  int             `json:"duplicate_of_index,omitempty"`
-	DuplicateOfSource string          `json:"duplicate_of_source,omitempty"`
-	HasLaterDuplicate bool            `json:"has_later_duplicate,omitempty"`
-	EvidenceFields    []EvidenceField `json:"evidence_fields,omitempty"`
-	PreviewFields     []EvidenceField `json:"preview_fields,omitempty"`
-	ResultPrettyJSON  string          `json:"result_pretty_json"`
-	ResultKeyCount    int             `json:"result_key_count"`
-	ExtraTopKeys      []string        `json:"extra_top_keys,omitempty"`
-	SearchIndex       string          `json:"-"`
+	Report            Report             `json:"report"`
+	Provenance        Provenance         `json:"provenance"`
+	Verification      ReportVerification `json:"verification"`
+	NormalizedProject string             `json:"normalized_project"`
+	DuplicateKind     DuplicateKind      `json:"duplicate_kind,omitempty"`
+	DuplicateOfIndex  int                `json:"duplicate_of_index,omitempty"`
+	DuplicateOfSource string             `json:"duplicate_of_source,omitempty"`
+	HasLaterDuplicate bool               `json:"has_later_duplicate,omitempty"`
+	EvidenceFields    []EvidenceField    `json:"evidence_fields,omitempty"`
+	PreviewFields     []EvidenceField    `json:"preview_fields,omitempty"`
+	ResultPrettyJSON  string             `json:"result_pretty_json"`
+	ResultKeyCount    int                `json:"result_key_count"`
+	ExtraTopKeys      []string           `json:"extra_top_keys,omitempty"`
+	SearchIndex       string             `json:"-"`
 }
 
 // IsDuplicate reports whether this report duplicates an earlier input.
@@ -264,18 +270,18 @@ func (r IngestedReport) DuplicateBadge() string {
 type InvalidCode string
 
 const (
-	InvalidCodeReadError     InvalidCode = "read_error"
-	InvalidCodeUnsafeFile    InvalidCode = "unsafe_file"
-	InvalidCodeTooLarge      InvalidCode = "too_large"
-	InvalidCodeTooDeep       InvalidCode = "max_depth_exceeded"
-	InvalidCodeInvalidUTF8   InvalidCode = "invalid_utf8"
-	InvalidCodeDuplicateKey  InvalidCode = "duplicate_key"
-	InvalidCodeEmpty         InvalidCode = "empty_input"
-	InvalidCodeInvalidJSON   InvalidCode = "invalid_json"
-	InvalidCodeTrailingData  InvalidCode = "trailing_data"
-	InvalidCodeInvalidType   InvalidCode = "invalid_type"
-	InvalidCodeInvalidSchema InvalidCode = "invalid_schema"
-	InvalidCodeInvalidStatus InvalidCode = "invalid_status"
+	InvalidCodeReadError      InvalidCode = "read_error"
+	InvalidCodeUnsafeFile     InvalidCode = "unsafe_file"
+	InvalidCodeTooLarge       InvalidCode = "too_large"
+	InvalidCodeTooDeep        InvalidCode = "max_depth_exceeded"
+	InvalidCodeInvalidUTF8    InvalidCode = "invalid_utf8"
+	InvalidCodeDuplicateKey   InvalidCode = "duplicate_key"
+	InvalidCodeEmpty          InvalidCode = "empty_input"
+	InvalidCodeInvalidJSON    InvalidCode = "invalid_json"
+	InvalidCodeTrailingData   InvalidCode = "trailing_data"
+	InvalidCodeInvalidType    InvalidCode = "invalid_type"
+	InvalidCodeInvalidSchema  InvalidCode = "invalid_schema"
+	InvalidCodeInvalidStatus  InvalidCode = "invalid_status"
 	InvalidCodeMissingField   InvalidCode = "missing_field"
 	InvalidCodeInvalidResult  InvalidCode = "invalid_result"
 	InvalidCodeInvalidCapsule InvalidCode = "invalid_capsule"
@@ -444,6 +450,7 @@ type DashboardData struct {
 	DedupePolicy          DedupePolicy           `json:"dedupe_policy"`
 	FleetStatus           FleetStatus            `json:"fleet_status"`
 	Counts                Counts                 `json:"counts"`
+	VerificationCounts    VerificationCounts     `json:"verification_counts"`
 	Reports               []IngestedReport       `json:"reports"`
 	SkippedDuplicates     []SkippedDuplicate     `json:"skipped_duplicates,omitempty"`
 	Invalid               []InvalidReport        `json:"invalid,omitempty"`

@@ -68,6 +68,7 @@ Subcommands:
 Render flags:
   -out, -o <path>        Required output HTML file path.
   -dir <path>            Optional directory of regular *.json report files (sorted lexically).
+  -verification <path>   Repeatable trusted local legatus/verification-map/v1 JSON file.
   -capsule <path>        Repeatable standalone .speculum capsule or Speculum JSON file (alias: -speculum).
   -speculum-dir <path>   Optional directory of regular *.speculum and *.json files (sorted lexically).
   -stdin                 Also read one JSON report from standard input.
@@ -88,6 +89,7 @@ Repro flags:
 
 Validate flags:
   -dir <path>            Optional directory of regular *.json report files (sorted lexically).
+  -verification <path>   Repeatable trusted local legatus/verification-map/v1 JSON file.
   -stdin                 Also read one JSON report from standard input.
   -no-duplicates         Exit 1 if duplicate project reports are detected.
   -allow-empty           Allow zero inputs without failing.
@@ -142,6 +144,7 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		dirPath        string
 		speculumDir    string
 		capsulePaths   stringSliceFlag
+		verMapPaths    stringSliceFlag
 		title          string
 		dedupeRaw      string
 		strict         bool
@@ -151,6 +154,7 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&outPath, "out", "", "output HTML file path (required)")
 	fs.StringVar(&outAlias, "o", "", "alias for -out")
 	fs.StringVar(&dirPath, "dir", "", "optional directory of *.json reports")
+	fs.Var(&verMapPaths, "verification", "repeatable trusted local legatus/verification-map/v1 JSON file")
 	fs.Var(&capsulePaths, "capsule", "repeatable .speculum capsule or standalone Speculum JSON file")
 	fs.Var(&capsulePaths, "speculum", "alias for -capsule")
 	fs.StringVar(&speculumDir, "speculum-dir", "", "optional directory of *.speculum and *.json files")
@@ -196,7 +200,14 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "legatus render: %v\n", err)
 		return exitError
 	}
+	verMaps, err := collectVerificationMaps(verMapPaths)
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus render: %v\n", err)
+		return exitError
+	}
+
 	allProtected := append(append([]string(nil), fileSources...), specSources...)
+	allProtected = append(allProtected, verMapPaths...)
 	if strings.TrimSpace(speculumDir) != "" {
 		allProtected = append(allProtected, speculumDir)
 	}
@@ -208,9 +219,10 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	data := legatus.Ingest(inputs, legatus.Options{
-		Title:          title,
-		Dedupe:         dedupePolicy,
-		SpeculumInputs: specInputs,
+		Title:            title,
+		Dedupe:           dedupePolicy,
+		SpeculumInputs:   specInputs,
+		VerificationMaps: verMaps,
 	})
 
 	if strict && data.Counts.Invalid > 0 {
@@ -491,12 +503,14 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	var (
 		dirPath      string
+		verMapPaths  stringSliceFlag
 		useStdin     bool
 		noDuplicates bool
 		allowEmpty   bool
 		format       string
 	)
 	fs.StringVar(&dirPath, "dir", "", "optional directory of *.json reports")
+	fs.Var(&verMapPaths, "verification", "repeatable trusted local legatus/verification-map/v1 JSON file")
 	fs.BoolVar(&useStdin, "stdin", false, "also read one report JSON from stdin")
 	fs.BoolVar(&noDuplicates, "no-duplicates", false, "fail if duplicate project reports are detected")
 	fs.BoolVar(&allowEmpty, "allow-empty", false, "succeed when zero inputs are provided")
@@ -524,9 +538,16 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
+	verMaps, err := collectVerificationMaps(verMapPaths)
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus validate: %v\n", err)
+		return exitError
+	}
+
 	data := legatus.Ingest(inputs, legatus.Options{
-		Dedupe:         legatus.DedupeKeep,
-		SkipFormatting: true,
+		Dedupe:           legatus.DedupeKeep,
+		SkipFormatting:   true,
+		VerificationMaps: verMaps,
 	})
 
 	failed := data.Counts.Invalid > 0 || (noDuplicates && data.Counts.Duplicates > 0)
@@ -569,6 +590,21 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	return exitOK
+}
+
+func collectVerificationMaps(paths []string) ([]legatus.VerificationMap, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	maps := make([]legatus.VerificationMap, 0, len(paths))
+	for _, p := range paths {
+		vm, err := legatus.ReadVerificationMapFile(p, legatus.DefaultMaxInputBytes)
+		if err != nil {
+			return nil, err
+		}
+		maps = append(maps, vm)
+	}
+	return maps, nil
 }
 
 func collectInputs(dirPath string, fileArgs []string, useStdin bool, stdin io.Reader) ([]legatus.Input, []string, error) {
