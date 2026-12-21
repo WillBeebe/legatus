@@ -28,19 +28,19 @@ const (
 	// DefaultMaxCapsuleBytes caps standalone .speculum capsule file reads (64 MiB).
 	DefaultMaxCapsuleBytes int64 = 64 << 20
 
-	maxCapsuleEntries      = 1024
-	maxCapsuleEntryBytes   = 64 << 20
-	maxCapsuleTotalBytes   = 128 << 20
-	maxFarisHeaderBytes    = 65536
-	farisMagic             = "FARIS1\x00\x01"
-	farixMagic             = "FARIX1\x00\x01"
-	farisSignedSchema      = "fari/file/signed/v1"
-	farisFlagEmbedded      = uint16(0x0000)
-	farisFlagDetached      = uint16(0x0001)
-	capsuleTreeDomain      = "speculum/capsule-tree/v1\x00"
-	farisSigningDomain     = "fari/file/signed/v1\x00"
-	nexPublicIDPrefix      = "nex/message/v1/identity\x00{\"signing_key\":"
-	nexPublicIDMiddle      = ",\"encryption_key\":"
+	maxCapsuleEntries    = 1024
+	maxCapsuleEntryBytes = 64 << 20
+	maxCapsuleTotalBytes = 128 << 20
+	maxFarisHeaderBytes  = 65536
+	farisMagic           = "FARIS1\x00\x01"
+	farixMagic           = "FARIX1\x00\x01"
+	farisSignedSchema    = "fari/file/signed/v1"
+	farisFlagEmbedded    = uint16(0x0000)
+	farisFlagDetached    = uint16(0x0001)
+	capsuleTreeDomain    = "speculum/capsule-tree/v1\x00"
+	farisSigningDomain   = "fari/file/signed/v1\x00"
+	nexPublicIDPrefix    = "nex/message/v1/identity\x00{\"signing_key\":"
+	nexPublicIDMiddle    = ",\"encryption_key\":"
 )
 
 type farisPublic struct {
