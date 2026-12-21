@@ -27,7 +27,7 @@ go run ./cmd/legatus demo
 Render the fixtures into one standalone file. Add `-strict` to fail without writing HTML if any input is invalid.
 
 ```sh
-go run ./cmd/legatus render -out /tmp/legatus-dashboard.html fixtures/*.json
+go run ./cmd/legatus render -out ./legatus-dashboard.html fixtures/*.json
 ```
 
 ## Limits

@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round">
-  <style>
-    .a { stroke: #b33a1e; }
-    .b { stroke: #0a7362; }
-    @media (prefers-color-scheme: dark) {
-      .a { stroke: #ff927a; }
-      .b { stroke: #59d7b3; }
-    }
-  </style>
-  <path class="a" d="m7 9 11 9 11-9"/>
-  <path class="b" d="m7 19 11 9 11-9"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Legatus"><title>Legatus</title><rect x="2.50" y="2.50" width="59.00" height="59.00" rx="14" fill="#9d3a31" stroke="#591d17" stroke-width="3.0"/><rect x="13" y="11" width="38" height="42" rx="3" fill="#eee5cb" transform="rotate(-6 32 32)"/><line x1="18" y1="20" x2="44" y2="17" stroke="#24201d" stroke-width="5.2" stroke-linecap="round"/><line x1="19" y1="30" x2="40" y2="28" stroke="#24201d" stroke-width="3.6" stroke-linecap="round"/><circle cx="44" cy="43" r="10" fill="#ac392e" stroke="#fff7e0" stroke-width="2.8"/></svg>

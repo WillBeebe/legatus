@@ -1,0 +1,753 @@
+/* Catena 1.0 bespoke world stylesheet — 10 Legatus (The evening edition) */
+/* Signature polarity: light. Zero external fonts, zero imports. */
+
+[data-world="legatus"] {
+  --cid-bg: #eee5cb;
+  --cid-surface: #f7f1de;
+  --cid-surface-alt: #e3d6b5;
+  --cid-ink: #24201d;
+  --cid-ink-muted: #564d45;
+  --cid-accent: #9d3a31;
+  --cid-accent-2: #24201d;
+  --cid-accent-ink: #fff7e0;
+  --cid-link: #8f2f27;
+  --cid-highlight: #ac392e;
+  --cid-border: #24201d;
+  --cid-border-strong: #9d3a31;
+  --bg: #eee5cb;
+  --bg-canvas: #eee5cb;
+  --bg-panel: #f7f1de;
+  --bg-card: #f7f1de;
+  --bg-sec: #e3d6b5;
+  --surface: #f7f1de;
+  --paper: #eee5cb;
+  --fg: #24201d;
+  --fg-dim: #564d45;
+  --fg-mute: #564d45;
+  --ink: #24201d;
+  --ink-dim: #564d45;
+  --ink-mute: #564d45;
+  --accent: #9d3a31;
+  --second: #24201d;
+  --line: #24201d;
+  --line-hi: #9d3a31;
+  --border: #24201d;
+  --cid-font-display: Georgia, 'Times New Roman', serif;
+  --cid-font-body: 'Adwaita Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, Helvetica, sans-serif;
+  --cid-font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
+  --cid-display-weight: 700;
+  --cid-display-style: normal;
+  --cid-display-tracking: -0.04em;
+  background-color: var(--cid-bg);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-body);
+  min-height: 100%;
+}
+
+[data-world="legatus"][data-theme="dark"]:not([data-world-mode="native"]),
+:where(:root[data-theme="dark"][data-cid-user-theme="true"]) [data-world="legatus"]:not([data-world-mode="native"]),
+[data-world="legatus"][data-world-mode="alt"] {
+  --cid-bg: #1c1715;
+  --cid-surface: #26201d;
+  --cid-surface-alt: #332a26;
+  --cid-ink: #eee5cb;
+  --cid-ink-muted: #c5bba4;
+  --cid-accent: #e06c60;
+  --cid-accent-2: #f2cf8d;
+  --cid-accent-ink: #1c1715;
+  --cid-link: #f58a7f;
+  --cid-highlight: #e06c60;
+  --cid-border: #4a3e38;
+  --cid-border-strong: #e06c60;
+  --bg: #1c1715;
+  --bg-canvas: #1c1715;
+  --bg-panel: #26201d;
+  --bg-card: #26201d;
+  --bg-sec: #332a26;
+  --surface: #26201d;
+  --paper: #1c1715;
+  --fg: #eee5cb;
+  --fg-dim: #c5bba4;
+  --fg-mute: #c5bba4;
+  --ink: #eee5cb;
+  --ink-dim: #c5bba4;
+  --ink-mute: #c5bba4;
+  --accent: #e06c60;
+  --second: #f2cf8d;
+  --line: #4a3e38;
+  --line-hi: #e06c60;
+  --border: #4a3e38;
+}
+
+[data-world="legatus"][data-world-mode="native"] {
+  --cid-bg: #eee5cb;
+  --cid-surface: #f7f1de;
+  --cid-surface-alt: #e3d6b5;
+  --cid-ink: #24201d;
+  --cid-ink-muted: #564d45;
+  --cid-accent: #9d3a31;
+  --cid-accent-2: #24201d;
+  --cid-accent-ink: #fff7e0;
+  --cid-link: #8f2f27;
+  --cid-highlight: #ac392e;
+  --cid-border: #24201d;
+  --cid-border-strong: #9d3a31;
+  --bg: #eee5cb;
+  --bg-canvas: #eee5cb;
+  --bg-panel: #f7f1de;
+  --bg-card: #f7f1de;
+  --bg-sec: #e3d6b5;
+  --surface: #f7f1de;
+  --paper: #eee5cb;
+  --fg: #24201d;
+  --fg-dim: #564d45;
+  --fg-mute: #564d45;
+  --ink: #24201d;
+  --ink-dim: #564d45;
+  --ink-mute: #564d45;
+  --accent: #9d3a31;
+  --second: #24201d;
+  --line: #24201d;
+  --line-hi: #9d3a31;
+  --border: #24201d;
+}
+
+[data-world="legatus"][data-world-mode="alt"] {
+  --cid-bg: #1c1715;
+  --cid-surface: #26201d;
+  --cid-surface-alt: #332a26;
+  --cid-ink: #eee5cb;
+  --cid-ink-muted: #c5bba4;
+  --cid-accent: #e06c60;
+  --cid-accent-2: #f2cf8d;
+  --cid-accent-ink: #1c1715;
+  --cid-link: #f58a7f;
+  --cid-highlight: #e06c60;
+  --cid-border: #4a3e38;
+  --cid-border-strong: #e06c60;
+  --bg: #1c1715;
+  --bg-canvas: #1c1715;
+  --bg-panel: #26201d;
+  --bg-card: #26201d;
+  --bg-sec: #332a26;
+  --surface: #26201d;
+  --paper: #1c1715;
+  --fg: #eee5cb;
+  --fg-dim: #c5bba4;
+  --fg-mute: #c5bba4;
+  --ink: #eee5cb;
+  --ink-dim: #c5bba4;
+  --ink-mute: #c5bba4;
+  --accent: #e06c60;
+  --second: #f2cf8d;
+  --line: #4a3e38;
+  --line-hi: #e06c60;
+  --border: #4a3e38;
+}
+
+[data-world="legatus"] h1,
+[data-world="legatus"] h2,
+[data-world="legatus"] .cid-title {
+  font-family: var(--cid-font-display);
+  font-weight: var(--cid-display-weight);
+  font-style: var(--cid-display-style);
+  letter-spacing: var(--cid-display-tracking);
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] code,
+[data-world="legatus"] pre,
+[data-world="legatus"] .mono,
+[data-world="legatus"] .cid-mono {
+  font-family: var(--cid-font-mono);
+}
+
+[data-world="legatus"] a {
+  color: var(--cid-link);
+}
+
+[data-world="legatus"] a:focus-visible,
+[data-world="legatus"] button:focus-visible,
+[data-world="legatus"] input:focus-visible,
+[data-world="legatus"] select:focus-visible {
+  outline: 3px solid var(--cid-highlight);
+  outline-offset: 3px;
+}
+
+[data-world="legatus"] .cid-hero {
+  background: var(--cid-bg);
+  color: var(--cid-ink);
+  padding: clamp(24px, 3.8vw, 52px) clamp(16px, 3vw, 40px);
+  border-bottom: 1px solid var(--cid-border);
+}
+
+[data-world="legatus"] .cid-hero-in {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+  gap: clamp(20px, 3.2vw, 48px);
+  align-items: start;
+}
+
+[data-world="legatus"] .cid-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .cid-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cid-border-strong);
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-weight: 700;
+}
+
+[data-world="legatus"] .cid-title {
+  margin: 0 0 14px;
+  font-size: clamp(30px, 4.2vw, 56px);
+  line-height: 1.04;
+}
+
+[data-world="legatus"] .cid-headline {
+  margin: 0 0 14px;
+  font-family: var(--cid-font-display);
+  font-size: clamp(19px, 2vw, 25px);
+  line-height: 1.28;
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .cid-lead {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+  max-width: 58ch;
+  font-size: 15.5px;
+  line-height: 1.58;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .cid-lead p {
+  margin: 0;
+}
+
+[data-world="legatus"] .cid-turn {
+  margin: 0 0 18px;
+  padding: 12px 15px;
+  border-left: 3px solid var(--cid-accent);
+  background: var(--cid-surface);
+  color: var(--cid-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+[data-world="legatus"] .cid-stage-card {
+  background: var(--cid-surface);
+  border: 1px solid var(--cid-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+[data-world="legatus"] .cid-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+[data-world="legatus"] .cid-stage-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+[data-world="legatus"] .cid-stage-help {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .cid-stage {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--cid-border);
+  user-select: none;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+
+[data-world="legatus"] .cid-stage.cid-drag {
+  cursor: ew-resize;
+}
+
+[data-world="legatus"] .cid-stage.cid-hold {
+  touch-action: none;
+}
+
+[data-world="legatus"] .cid-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 3;
+}
+
+[data-world="legatus"] .cid-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+[data-world="legatus"] .cid-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1.5px solid var(--cid-border-strong);
+  border-radius: 7px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-body);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+[data-world="legatus"] .cid-btn:hover {
+  border-color: var(--cid-accent);
+  background: var(--cid-bg);
+}
+
+[data-world="legatus"] .cid-btn[aria-pressed="true"],
+[data-world="legatus"] .cid-btn.cid-btn-strong {
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+  border-color: var(--cid-accent);
+}
+
+[data-world="legatus"] .cid-btn-reset {
+  margin-left: auto;
+  border-style: dashed;
+  background: transparent;
+}
+
+[data-world="legatus"] .cid-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .cid-slider input {
+  flex: 1;
+  min-width: 100px;
+  height: 44px;
+  accent-color: var(--cid-accent);
+  cursor: ew-resize;
+}
+
+[data-world="legatus"] .cid-slider output {
+  font-family: var(--cid-font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cid-link);
+  white-space: nowrap;
+}
+
+[data-world="legatus"] .cid-reply {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--cid-surface-alt);
+  border: 1px solid var(--cid-border);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .cid-disclosure {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .cid-device-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cid-border);
+}
+
+[data-world="legatus"] .cid-device-mark svg {
+  display: block;
+  width: 68px;
+  height: auto;
+}
+
+[data-world="legatus"] .cid-device-meta {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .cid-device-meta strong {
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .cid-noscript {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--cid-border-strong);
+  border-radius: 8px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* Harmonize host site sections inside [data-world] without overriding .bp-sheet blueprints */
+[data-world="legatus"] .card,
+[data-world="legatus"] .panel,
+[data-world="legatus"] .box,
+[data-world="legatus"] pre {
+  background-color: var(--cid-surface);
+  border-color: var(--cid-border);
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .cid-hero {
+  border-top: 5px double var(--cid-border);
+  border-bottom: 3px solid var(--cid-border);
+}
+[data-world="legatus"] .cid-stage-card {
+  border: 2px solid var(--cid-border);
+  border-radius: 2px;
+  box-shadow: 5px 5px 0 var(--cid-accent);
+}
+
+@media (max-width: 960px) {
+  [data-world="legatus"] .cid-hero-in {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-world="legatus"] *,
+  [data-world="legatus"] *::before,
+  [data-world="legatus"] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Host-page harmonization for Legatus ("The evening edition") layered after style.css */
+.site {
+  background: #eee5cb;
+}
+
+.site:has([data-world="legatus"][data-world-mode="alt"]) {
+  background: #1c1715;
+}
+
+.site .rail {
+  background: #0c0f17;
+  border-bottom: 1px solid #242b3d;
+  color: #b8c2d6;
+}
+
+.site .rail nav {
+  align-items: center;
+  padding-block: 6px;
+}
+
+.site .rail a {
+  color: #c2cce0;
+}
+
+.site .rail a:first-child {
+  color: #f4f6fb;
+  font-weight: 700;
+}
+
+.site .rail a:hover {
+  color: #f58a7f;
+}
+
+.site .rail .engineering {
+  color: #f58a7f;
+}
+
+.site .rail .cid-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #3c465f;
+  background: #181e2c;
+  color: #f4f6fb;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.site .rail .cid-theme-btn:hover {
+  border-color: #f58a7f;
+  color: #fff7e0;
+}
+
+.site .rail .cid-theme-btn:focus-visible {
+  outline: 2px solid #f58a7f;
+  outline-offset: 2px;
+}
+
+.cid-world[data-world="legatus"] {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  color-scheme: light;
+  --raised: var(--cid-surface);
+  --layer: var(--cid-surface-alt);
+  --dim: var(--cid-ink-muted);
+  --opposite: var(--cid-accent-ink);
+  --mint: #1d5e43;
+  --warm: #8f3b14;
+}
+
+.cid-world[data-world="legatus"][data-world-mode="alt"],
+:where(:root[data-theme="dark"][data-cid-user-theme="true"]) .cid-world[data-world="legatus"]:not([data-world-mode="native"]) {
+  color-scheme: dark;
+  --raised: var(--cid-surface);
+  --layer: var(--cid-surface-alt);
+  --dim: var(--cid-ink-muted);
+  --opposite: var(--cid-accent-ink);
+  --mint: #74d4a8;
+  --warm: #f2bf74;
+}
+
+[data-world="legatus"] header {
+  background: var(--cid-surface);
+  border-bottom: 3px double var(--cid-border);
+}
+
+[data-world="legatus"] a.brand,
+.site[data-page="guide"] [data-world="legatus"] a.brand {
+  color: var(--cid-ink);
+  font-family: var(--cid-font-display);
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+[data-world="legatus"] .brand img {
+  display: block;
+  flex: none;
+  border-radius: 7px;
+}
+
+[data-world="legatus"] .brand-edition {
+  font-family: var(--cid-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border: 1px solid var(--cid-border-strong);
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  border-radius: 2px;
+}
+
+[data-world="legatus"] .primary a {
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .primary a:is([aria-current], :hover) {
+  color: var(--cid-accent);
+  border-bottom-color: var(--cid-accent);
+}
+
+[data-world="legatus"] a.action,
+[data-world="legatus"] a.action:hover,
+.site[data-page="guide"] [data-world="legatus"] a.action,
+.site[data-page="guide"] [data-world="legatus"] a.action:hover,
+[data-world="legatus"] .small,
+[data-world="legatus"] .small:hover {
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+  border: 1px solid var(--cid-accent);
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+[data-world="legatus"] #reports {
+  padding-top: clamp(18px, 2.6vw, 30px);
+}
+
+[data-world="legatus"] .cid-hero {
+  padding: clamp(22px, 3vw, 38px) 0;
+  margin-bottom: 24px;
+}
+
+[data-world="legatus"] .cid-hero-in {
+  max-width: none;
+}
+
+[data-world="legatus"] .cid-stage-archetype {
+  font-family: var(--cid-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] .cid-btn {
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .cid-btn[aria-pressed="true"],
+[data-world="legatus"] .cid-btn.cid-btn-strong {
+  color: var(--cid-accent-ink);
+}
+
+[data-world="legatus"] .cid-section-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 18px;
+  margin-top: 8px;
+}
+
+[data-world="legatus"] .cid-section-lead h2 {
+  font-size: clamp(22px, 2.5vw, 30px);
+  line-height: 1.15;
+}
+
+[data-world="legatus"] .cid-section-lead p {
+  color: var(--cid-ink-muted);
+  font-size: 14.5px;
+  max-width: 68ch;
+  margin-top: 6px;
+}
+
+[data-world="legatus"] .panel {
+  border-radius: 2px;
+  border: 1.5px solid var(--cid-border);
+  background: var(--cid-surface);
+}
+
+[data-world="legatus"] .bar {
+  border-bottom: 1px solid var(--cid-border);
+  background: var(--cid-surface-alt);
+}
+
+[data-world="legatus"] .map {
+  background-color: var(--cid-bg);
+}
+
+[data-world="legatus"] .map a,
+[data-world="legatus"] .checks a,
+[data-world="legatus"] .timeline a,
+[data-world="legatus"] .chapters a {
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .checks a {
+  border-radius: 3px;
+  border: 1px solid var(--cid-border);
+  background: var(--cid-surface);
+}
+
+[data-world="legatus"] .timeline a[aria-current],
+[data-world="legatus"] .timeline a:hover,
+[data-world="legatus"] .chapters a[aria-current],
+[data-world="legatus"] .chapters a:hover {
+  color: var(--cid-accent);
+}
+
+[data-world="legatus"] .features {
+  border-top: 3px double var(--cid-border);
+}
+
+[data-world="legatus"] .features h3 {
+  font-family: var(--cid-font-display);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .artifact,
+[data-world="legatus"] .commands {
+  border-radius: 3px;
+  background: var(--cid-bg);
+  border: 1px solid var(--cid-border);
+}
+
+[data-world="legatus"] textarea {
+  border-radius: 2px;
+  background: var(--cid-surface);
+  border: 1px solid var(--cid-border);
+  color: var(--cid-ink);
+}
+
+[data-world="legatus"] .more,
+[data-world="legatus"] .foot a,
+[data-world="legatus"] .notes a,
+[data-world="legatus"] .chapters-body a {
+  color: var(--cid-link);
+}
+
+[data-world="legatus"] footer {
+  border-top: 3px double var(--cid-border);
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] footer a {
+  color: var(--cid-ink-muted);
+}
+
+[data-world="legatus"] footer a:hover {
+  color: var(--cid-link);
+}
+
+[data-world="legatus"] .copy-status:not(:empty) {
+  background: var(--cid-ink);
+  color: var(--cid-bg);
+  border: 1px solid var(--cid-border-strong);
+}
+
+@media (pointer: coarse) {
+  .site .rail .cid-theme-btn {
+    min-height: 44px;
+    padding: 6px 14px;
+  }
+}

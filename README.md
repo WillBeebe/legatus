@@ -1,12 +1,20 @@
 <p align="center">
-  <img src="site/logo.svg" width="72" height="72" alt="Legatus" />
+  <img src="assets/logo.svg" width="72" height="72" alt="Legatus" />
 </p>
 
 <h1 align="center">Legatus</h1>
 
 <p align="center">
-  <strong>Every report on one local page.</strong><br />
-  Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.
+  <em>lē·gā·tus</em> (Lat. “envoy”) — <strong>The machines are offline. The briefing is ready.</strong><br />
+  Local read-only review dashboard with orthogonal 5-state verification.
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
+    <img src="assets/stack-light.svg" width="840" height="176" alt="Legatus light header plate: The evening edition — broadsheet masthead rules and crimson origin postmark" />
+  </picture>
 </p>
 
 <p align="center">
@@ -18,13 +26,19 @@
 </p>
 
 <p align="center">
-  <a href="https://catena.fyi/">Catena</a> ·
+  <a href="https://catena.fyi/">Catena 1.0</a> ·
   <a href="https://comlink.fyi/">Comlink</a> ·
   <a href="https://nexum.fyi/">Nexum</a> ·
   <a href="https://fari.fyi/">Fari</a> ·
   <a href="https://nectere.fyi/">Nectere</a> ·
+  <a href="https://catena.fyi/cogitamus/">Cogitamus</a> ·
+  <a href="https://catena.fyi/atlas.html">Atlas</a> ·
   <a href="https://catena.fyi/engineering.html">Engineering</a>
 </p>
+
+> Two builders report a match. A third report arrived twice, with different contents. Here's what each one said, where it came from, and which records we could verify.
+>
+> Legatus gathers the reports into one local page. Take it on the train. Open it in the tunnel.
 
 **Legatus** (`github.com/WillBeebe/legatus`) is an experimental, standalone Go 1.26 library and CLI that provides an offline local operator console for the WillBeebe agent ecosystem.
 
@@ -88,36 +102,36 @@ The demo runs entirely in memory against built-in synthetic fixtures (covering `
 ### 2. Render a Standalone HTML Dashboard from Synthetic Fixtures
 
 ```bash
-go run ./cmd/legatus render -out /tmp/legatus-dashboard.html fixtures/*.json
+go run ./cmd/legatus render -out ./legatus-dashboard.html fixtures/*.json
 ```
 
 Or scan a directory (lexically sorted `*.json`), apply a deduplication policy, set a custom title, and emit Legatus's own `agent-report/v1` self-report:
 
 ```bash
 go run ./cmd/legatus render \
-  -out /tmp/legatus-dashboard.html \
+  -out ./legatus-dashboard.html \
   -dir fixtures \
   -title "Ecosystem Local Snapshot" \
   -dedupe keep \
-  -self-report /tmp/legatus-self-report.json
+  -self-report ./legatus-self-report.json
 ```
 
 Pipe `legatus demo` output directly back into `legatus render` via `-stdin`:
 
 ```bash
-go run ./cmd/legatus demo | go run ./cmd/legatus render -out /tmp/legatus-self.html -stdin
+go run ./cmd/legatus demo | go run ./cmd/legatus render -out ./legatus-self.html -stdin
 ```
 
 Render an empty-state dashboard (zero inputs):
 
 ```bash
-go run ./cmd/legatus render -out /tmp/legatus-empty.html
+go run ./cmd/legatus render -out ./legatus-empty.html
 ```
 
 Fail non-zero without writing HTML if any input is invalid (`-strict`):
 
 ```bash
-go run ./cmd/legatus render -strict -out /tmp/legatus-strict.html fixtures/*.json
+go run ./cmd/legatus render -strict -out ./legatus-strict.html fixtures/*.json
 ```
 
 ### 3. Explore Speculum Capsules & Historical Comparisons (`repro` and `render -capsule`)
@@ -126,7 +140,7 @@ Combine ecosystem `agent-report/v1` files with standalone `.speculum` capsules a
 
 ```bash
 go run ./cmd/legatus render \
-  -out /tmp/legatus-repro-dashboard.html \
+  -out ./legatus-repro-dashboard.html \
   -capsule run1.speculum \
   -capsule run2.speculum \
   -speculum-dir ./repro-history \
@@ -137,7 +151,7 @@ Or run the dedicated `repro` subcommand to inspect `.speculum` capsules, standal
 
 ```bash
 go run ./cmd/legatus repro -dir ./repro-history -format text
-go run ./cmd/legatus repro -dir ./repro-history -out /tmp/repro-explorer.html -strict
+go run ./cmd/legatus repro -dir ./repro-history -out ./repro-explorer.html -strict
 ```
 
 ### 4. Validate Reports from the CLI
@@ -181,7 +195,7 @@ func main() {
 		Title:  "My Local Operator Console",
 		Dedupe: legatus.DedupeKeep,
 	})
-	if _, err := legatus.RenderHTMLFile("/tmp/dashboard.html", data); err != nil {
+	if _, err := legatus.RenderHTMLFile("./dashboard.html", data); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -1,42 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#080b13" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
-<title>Legatus — Every report on one local page</title>
-<meta name="description" content="Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.">
+<meta name="theme-color" content="#1c1715" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eee5cb" media="(prefers-color-scheme: light)">
+<title>Legatus — The evening edition · Every report on one local page</title>
+<meta name="description" content="The machines are offline. The briefing is ready. Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.">
 <link rel="canonical" href="https://catena.fyi/legatus/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://catena.fyi/legatus/">
-<meta property="og:title" content="Legatus — Every report on one local page">
-<meta property="og:description" content="Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.">
-<meta property="og:image" content="https://catena.fyi/favicon.png">
+<meta property="og:title" content="Legatus — The evening edition · Every report on one local page">
+<meta property="og:description" content="The machines are offline. The briefing is ready. Collect agent-report/v1 files from across the ecosystem and render one offline HTML page with provenance for every input.">
+<meta property="og:image" content="https://catena.fyi/legatus/favicon.png">
 <meta name="twitter:card" content="summary">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="icon" type="image/png" href="./favicon.png" sizes="128x128">
 <link rel="icon" href="./favicon.ico" sizes="any">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./identity.css">
 <script src="./site.js" defer></script>
+<script src="./identity.js" defer></script>
 </head>
 <body>
-<div class="site" data-page="lead" data-name="Legatus" data-default="page" style="--accent-l:#b33a1e;--accent-d:#ff927a;--second-l:#0a7362;--second-d:#59d7b3">
+<div class="site" data-page="lead" data-name="Legatus" data-default="page">
 <a href="#main" class="skip">Skip to content</a>
-<div class="rail"><nav class="wrap network" aria-label="Ecosystem">
-  <a href="https://catena.fyi/">Catena</a>
+<div class="rail"><nav class="wrap network" aria-label="Catena ecosystem">
+  <a href="https://catena.fyi/">Catena 1.0</a>
   <a href="https://comlink.fyi/">Comlink</a>
   <a href="https://nexum.fyi/">Nexum</a>
   <a href="https://fari.fyi/">Fari</a>
   <a href="https://nectere.fyi/">Nectere</a>
+  <a href="https://catena.fyi/cogitamus/">Cogitamus</a>
+  <a href="https://catena.fyi/atlas.html">Atlas</a>
   <a class="engineering" href="https://catena.fyi/engineering.html">Engineering</a>
   <a href="https://catena.fyi/#collection">Collection</a>
   <a href="https://github.com/WillBeebe/legatus" target="_blank" rel="noopener">GitHub ↗</a>
+  <button type="button" class="cid-theme-btn" data-eco-theme-toggle data-cid-standalone-toggle aria-pressed="false">Dark mode</button>
 </nav></div>
+<div class="cid-world" data-world="legatus">
 <header><div class="wrap top">
 <a class="brand" href="#reports" aria-label="Legatus home">
-<svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36" fill="none" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"><path class="mk-a" d="m7 9 11 9 11-9"/><path class="mk-b" d="m7 19 11 9 11-9"/></svg>legatus</a>
+<img src="./logo.svg" width="34" height="34" alt="" aria-hidden="true">Legatus<span class="brand-edition">5-state</span></a>
 <nav class="primary" aria-label="Legatus">
   <a href="#reports">Reports</a><a href="#inspector">Inspector</a><a href="#guide">Guide</a>
 </nav>
@@ -73,7 +79,7 @@ go run ./cmd/legatus demo
 Render the fixtures into one standalone file. Add `-strict` to fail without writing HTML if any input is invalid.
 
 ```sh
-go run ./cmd/legatus render -out /tmp/legatus-dashboard.html fixtures/*.json
+go run ./cmd/legatus render -out ./legatus-dashboard.html fixtures/*.json
 ```
 
 ## Limits
@@ -83,9 +89,39 @@ A Legatus page is a local summary. Verify signed evidence separately before rely
 <noscript><p>Read the walkthrough below or <a href="./agents.md">open the setup brief</a>. The interactive checks need JavaScript.</p></noscript>
 <main id="main" tabindex="-1">
 <section class="view" id="reports" aria-label="Reports">
-  <div class="eyebrow lead">Go library &amp; CLI &nbsp; / &nbsp; agent-report/v1</div>
-  <h1 tabindex="-1">Every report on one local page.</h1>
-  <p class="deck">Legatus collects <code>agent-report/v1</code> files from across the ecosystem and renders one offline HTML page. It records where each report came from and keeps a bad input from hiding the healthy ones.</p>
+  <div class="cid-hero">
+    <div class="cid-hero-in">
+      <div>
+        <div class="cid-eyebrow"><span>10 · <em>lē·gā·tus</em> (envoy)</span><span class="cid-pill">5-state</span><span>Go library &amp; CLI · agent-report/v1</span></div>
+        <h1 class="cid-title" tabindex="-1">Legatus — The evening edition</h1>
+        <p class="cid-headline">The machines are offline. The briefing is ready.</p>
+        <div class="cid-lead">
+          <p>Two builders report a match. A third report arrived twice, with different contents. Here's what each one said, where it came from, and which records we could verify.</p>
+          <p>Legatus gathers the reports into one local page. Take it on the train. Open it in the tunnel.</p>
+        </div>
+        <p class="cid-turn">Trace every sentence back to its source. A damaged dispatch gets its own notice without swallowing the edition.</p>
+        <div class="cid-device-row">
+          <div class="cid-device-mark" data-cid-device="legatus"></div>
+          <div class="cid-device-meta"><strong>Folded dispatch</strong><br>Offline report colophon · Local read-only review dashboard with orthogonal 5-state verification</div>
+        </div>
+      </div>
+      <div class="cid-stage-card">
+        <div class="cid-stage-head">
+          <h2>Unfold a dispatch</h2>
+          <span class="cid-stage-archetype">Broadsheet newsprint · narrow columns &amp; crimson postmark</span>
+        </div>
+        <p class="cid-stage-help">Break the seal to read the source behind a headline. The dispatch sits on the edition, so the wider briefing never disappears.</p>
+        <div id="cid-legatus-mount" data-cid-mount="legatus"></div>
+        <noscript><div class="cid-noscript"><strong>Legatus — The evening edition:</strong> Unfold a dispatch. Break the seal to read the source behind a headline. The dispatch sits on the edition, so the wider briefing never disappears. Trace every sentence back to its source. A damaged dispatch gets its own notice without swallowing the edition.</div></noscript>
+      </div>
+    </div>
+  </div>
+  <div class="cid-section-lead">
+    <div>
+      <h2>Every report on one local page.</h2>
+      <p>Legatus collects <code>agent-report/v1</code> files from across the ecosystem and renders one offline HTML page. It records where each report came from and keeps a bad input from hiding the healthy ones.</p>
+    </div>
+  </div>
   <div class="panel">
     <div class="bar between">
       <span><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true"><path d="M5 6v8m2 0h3q5 0 5-5V6"/><circle cx="5" cy="4" r="2"/><circle cx="15" cy="4" r="2"/><circle cx="5" cy="16" r="2"/></svg>Render the fixtures</span>
@@ -292,20 +328,22 @@ A Legatus page is a local summary. Verify signed evidence separately before rely
   <div class="folio between"><h2>Run it locally</h2><span class="eyebrow interactive folio-step">Step 01 of 03</span></div>
   <nav class="chapters interactive" aria-label="Getting started"><a href="#guide/start"><i>01</i>Get Legatus</a><a href="#guide/demo"><i>02</i>Run the demo</a><a href="#guide/render"><i>03</i>Render a page</a></nav>
   <div class="chapters-body"><article data-chapter="start"><p>Use Git and Go 1.26 or newer. Legatus uses only the standard library and works offline.</p><div class="commands"><pre><code>git clone https://github.com/WillBeebe/legatus.git
-cd legatus</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more interactive" href="#guide/demo">Run the demo →</a></article><article data-chapter="demo"><p>The demo runs in memory against built-in fixtures, checks HTML escaping on the rendered page and prints its own <code>agent-report/v1</code> object.</p><div class="commands"><pre><code>go run ./cmd/legatus demo</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more interactive" href="#guide/render">Render a page →</a></article><article data-chapter="render"><p>Render the fixtures into one standalone file. Add <code>-strict</code> to fail without writing HTML if any input is invalid.</p><div class="commands"><pre><code>go run ./cmd/legatus render -out /tmp/legatus-dashboard.html fixtures/*.json</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more" href="#inspector/ok">Inspect the reports →</a></article></div>
+cd legatus</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more interactive" href="#guide/demo">Run the demo →</a></article><article data-chapter="demo"><p>The demo runs in memory against built-in fixtures, checks HTML escaping on the rendered page and prints its own <code>agent-report/v1</code> object.</p><div class="commands"><pre><code>go run ./cmd/legatus demo</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more interactive" href="#guide/render">Render a page →</a></article><article data-chapter="render"><p>Render the fixtures into one standalone file. Add <code>-strict</code> to fail without writing HTML if any input is invalid.</p><div class="commands"><pre><code>go run ./cmd/legatus render -out ./legatus-dashboard.html fixtures/*.json</code></pre><button class="small interactive" type="button" data-copy>Copy commands</button></div><a class="more" href="#inspector/ok">Inspect the reports →</a></article></div>
   <div class="foot between"><span>Go 1.26+ · standard library only</span><a href="https://github.com/WillBeebe/legatus" target="_blank" rel="noopener">Read the README ↗</a></div>
   <div class="notes"><details><summary>How do I render reports from other tools?</summary><p>Point Legatus at a directory of reports. It reads <code>*.json</code> in lexical order.</p><div class="commands"><pre><code>legatus render -strict -dir &quot;$out/reports&quot; -out &quot;$out/dashboard.html&quot;</code></pre><button class="small interactive" type="button" data-copy>Copy</button></div></details><details><summary>How do I validate without rendering?</summary><p><code>validate</code> exits 0 when all inputs are valid, 1 when any is invalid or unreadable and 2 on a usage error.</p><div class="commands"><pre><code>go run ./cmd/legatus validate -format text -no-duplicates fixtures/*.json</code></pre><button class="small interactive" type="button" data-copy>Copy</button></div></details></div>
 </section>
 </main>
 <footer class="between"><nav class="network" aria-label="Resources">
-  <a href="https://catena.fyi/">Catena</a>
+  <a href="https://catena.fyi/">Catena 1.0</a>
   <a href="https://comlink.fyi/">Comlink</a>
   <a href="https://nexum.fyi/">Nexum</a>
   <a href="https://fari.fyi/">Fari</a>
   <a href="https://nectere.fyi/">Nectere</a>
+  <a href="https://catena.fyi/atlas.html">Atlas</a>
   <a href="https://github.com/WillBeebe/legatus" target="_blank" rel="noopener">GitHub ↗</a>
   <a href="./agents.md">agents.md</a>
-</nav><span>Tier 0 · Milestone 1</span></footer>
+</nav><span>10 · The evening edition · Tier 0</span></footer>
+</div>
 </div>
 </div>
 </body>
