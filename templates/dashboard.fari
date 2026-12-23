@@ -330,6 +330,7 @@ export stylesheet dashboard
   end
 
   rule ".repro-kpi-label"
+    display = "block"
     font_size = "0.7rem"
     font_weight = "700"
     text_transform = "uppercase"
@@ -339,6 +340,7 @@ export stylesheet dashboard
   end
 
   rule ".repro-kpi-val"
+    display = "block"
     font_size = "1.25rem"
     font_weight = "700"
     line_height = "1.25"
@@ -459,6 +461,7 @@ export stylesheet dashboard
   end
 
   rule ".kpi-label"
+    display = "block"
     font_size = "0.78rem"
     font_weight = "600"
     color = "var(--text-secondary)"
@@ -468,6 +471,7 @@ export stylesheet dashboard
   end
 
   rule ".kpi-value"
+    display = "block"
     font_size = "1.65rem"
     font_weight = "700"
     line_height = "1.2"
@@ -476,6 +480,7 @@ export stylesheet dashboard
   end
 
   rule ".kpi-sub"
+    display = "block"
     font_size = "0.78rem"
     color = "var(--text-secondary)"
     margin = "0.15rem 0 0"
@@ -522,7 +527,7 @@ export stylesheet dashboard
     color = "var(--inv-text)"
   end
 
-  rule ".callout strong"
+  rule ".callout strong, .callout-title"
     font_weight = "700"
   end
 
@@ -642,9 +647,10 @@ export stylesheet dashboard
     margin = "1.5rem 0 0.75rem"
   end
 
-  rule ".section-heading h2"
+  rule ".section-heading h2, .section-heading .section-title"
     margin = "0"
     font_size = "1.15rem"
+    font_weight = "700"
   end
 
   rule ".section-heading .section-count"
@@ -889,6 +895,7 @@ export stylesheet dashboard
   end
 
   rule ".invalid-message"
+    display = "block"
     margin = "0.5rem 0 0.65rem"
     font_size = "0.92rem"
     color = "var(--inv-text)"
@@ -904,12 +911,16 @@ export stylesheet dashboard
     color = "var(--text-secondary)"
   end
 
-  rule ".empty-state h2, .empty-state h3"
+  rule ".empty-state h2, .empty-state h3, .empty-state .section-title"
+    display = "block"
+    font_size = "1.35rem"
+    font_weight = "700"
     margin = "0 0 0.5rem"
     color = "var(--text-primary)"
   end
 
-  rule ".empty-state p"
+  rule ".empty-state p, .empty-state .empty-copy"
+    display = "block"
     margin = "0.35rem auto"
     max_width = "40rem"
   end

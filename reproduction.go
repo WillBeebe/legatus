@@ -65,19 +65,7 @@ var AllReproductionVerdicts = []string{
 
 // IsValidReproductionVerdict reports whether v is one of the 8 canonical Speculum verdicts.
 func IsValidReproductionVerdict(v string) bool {
-	switch v {
-	case VerdictReproduced,
-		VerdictSignedMismatch,
-		VerdictUnverifiable,
-		VerdictUnavailable,
-		VerdictInconclusive,
-		VerdictStale,
-		VerdictExpired,
-		VerdictRevoked:
-		return true
-	default:
-		return false
-	}
+	return IsValidVerdict(fitF5UTF8(v, 64))
 }
 
 func normalizeVerdict(raw string) string {
@@ -91,96 +79,20 @@ func normalizeVerdict(raw string) string {
 // verdictHealthRank assigns a total health order across the 8 lifecycle states so
 // historical transitions classify improvements and regressions deterministically.
 func verdictHealthRank(v string) int {
-	switch v {
-	case VerdictReproduced:
-		return 7
-	case VerdictStale:
-		return 6
-	case VerdictInconclusive:
-		return 5
-	case VerdictUnavailable:
-		return 4
-	case VerdictExpired:
-		return 3
-	case VerdictSignedMismatch:
-		return 2
-	case VerdictUnverifiable:
-		return 1
-	case VerdictRevoked:
-		return 0
-	default:
-		return -1
-	}
+	return int(VerdictHealthRank(fitF5UTF8(v, 64)))
 }
 
 func verdictLabel(v string) string {
-	switch v {
-	case VerdictReproduced:
-		return "REPRODUCED"
-	case VerdictSignedMismatch:
-		return "SIGNED MISMATCH"
-	case VerdictUnverifiable:
-		return "UNVERIFIABLE"
-	case VerdictUnavailable:
-		return "UNAVAILABLE"
-	case VerdictInconclusive:
-		return "INCONCLUSIVE"
-	case VerdictStale:
-		return "STALE"
-	case VerdictExpired:
-		return "EXPIRED"
-	case VerdictRevoked:
-		return "REVOKED"
-	default:
-		return "UNVERIFIABLE"
-	}
+	return VerdictLabel(fitF5UTF8(v, 64))
 }
 
 func verdictSymbol(v string) string {
-	switch v {
-	case VerdictReproduced:
-		return "✓"
-	case VerdictSignedMismatch:
-		return "≠"
-	case VerdictUnverifiable:
-		return "✕"
-	case VerdictUnavailable:
-		return "◌"
-	case VerdictInconclusive:
-		return "?"
-	case VerdictStale:
-		return "↺"
-	case VerdictExpired:
-		return "⏱"
-	case VerdictRevoked:
-		return "⊘"
-	default:
-		return "?"
-	}
+	return VerdictSymbol(fitF5UTF8(v, 64))
 }
 
 // verdictCSSClass returns a strictly whitelisted CSS class token for v.
 func verdictCSSClass(v string) string {
-	switch v {
-	case VerdictReproduced:
-		return "repro-reproduced"
-	case VerdictSignedMismatch:
-		return "repro-signed_mismatch"
-	case VerdictUnverifiable:
-		return "repro-unverifiable"
-	case VerdictUnavailable:
-		return "repro-unavailable"
-	case VerdictInconclusive:
-		return "repro-inconclusive"
-	case VerdictStale:
-		return "repro-stale"
-	case VerdictExpired:
-		return "repro-expired"
-	case VerdictRevoked:
-		return "repro-revoked"
-	default:
-		return "repro-unverifiable"
-	}
+	return VerdictCssClass(fitF5UTF8(v, 64))
 }
 
 // VerdictLabel returns the uppercase display label for the record's verdict.
@@ -242,18 +154,12 @@ func (r ReproductionRecord) EffectiveTime() string {
 
 // HasQuorum reports whether this record carries k-of-n quorum metadata.
 func (r ReproductionRecord) HasQuorum() bool {
-	return r.QuorumK > 0 || r.QuorumN > 0
+	return HasQuorum(int64(r.QuorumK), int64(r.QuorumN))
 }
 
 // QuorumSatisfied reports whether this record satisfied a k-of-n quorum policy.
 func (r ReproductionRecord) QuorumSatisfied() bool {
-	if r.QuorumK <= 0 || r.Verdict != VerdictReproduced {
-		return false
-	}
-	if r.AgreeingCount > 0 && r.AgreeingCount < r.QuorumK {
-		return false
-	}
-	return true
+	return QuorumSatisfied(int64(r.QuorumK), int64(r.AgreeingCount), fitF5UTF8(r.Verdict, 64))
 }
 
 // QuorumBadge returns a concise k/n quorum badge string.
@@ -272,15 +178,7 @@ func (r ReproductionRecord) QuorumBadge() string {
 
 // QuorumClass returns a whitelisted badge CSS class for quorum display.
 func (r ReproductionRecord) QuorumClass() string {
-	if r.QuorumSatisfied() {
-		return "badge-ok"
-	}
-	switch r.Verdict {
-	case VerdictUnverifiable, VerdictExpired, VerdictRevoked:
-		return "badge-error"
-	default:
-		return "badge-attention"
-	}
+	return QuorumClass(int64(r.QuorumK), int64(r.AgreeingCount), fitF5UTF8(r.Verdict, 64))
 }
 
 // IndependenceBadge returns a concise anti-Sybil independence badge label.
@@ -320,16 +218,7 @@ func (r ReproductionRecord) IndependenceBadge() string {
 
 // IndependenceClass returns a whitelisted CSS class for the independence badge.
 func (r ReproductionRecord) IndependenceClass() string {
-	switch r.IndependenceStatus {
-	case IndependenceIndependent:
-		return "badge-ok"
-	case IndependenceSameOperator, IndependenceSameHost, IndependenceInsufficient:
-		return "badge-error"
-	case IndependenceDistinctKeysOnly:
-		return "badge-attention"
-	default:
-		return "badge-neutral"
-	}
+	return IndependenceClass(fitF5UTF8(r.IndependenceStatus, 64))
 }
 
 // DisclosureBadge returns a human-readable selective disclosure state badge.
@@ -362,61 +251,27 @@ func (r ReproductionRecord) DisclosureBadge() string {
 
 // DisclosureClass returns a whitelisted CSS class for the selective disclosure badge.
 func (r ReproductionRecord) DisclosureClass() string {
-	switch strings.ToLower(strings.TrimSpace(r.DisclosureMode)) {
-	case "full":
-		return "badge-ok"
-	case "redacted":
-		return "badge-attention"
-	case "encrypted":
-		return "badge-dup"
-	default:
-		return "badge-neutral"
-	}
+	return DisclosureClass(fitF5UTF8(strings.ToLower(strings.TrimSpace(r.DisclosureMode)), 64))
 }
 
 // SealBadge returns a concise badge describing .faris capsule seal verification.
 func (r ReproductionRecord) SealBadge() string {
-	if r.SealVerified {
-		return "Seal: Ed25519 Verified"
-	}
-	if r.CapsuleID != "" {
-		return "Unsealed Capsule"
-	}
-	return ""
+	return SealBadge(r.SealVerified, r.CapsuleID != "")
 }
 
 // SealClass returns a whitelisted CSS class for the seal badge.
 func (r ReproductionRecord) SealClass() string {
-	if r.SealVerified {
-		return "badge-ok"
-	}
-	return "badge-attention"
+	return SealClass(r.SealVerified)
 }
 
 // TransitionLabel returns the uppercase display label for a historical transition.
 func (h HistoricalComparison) TransitionLabel() string {
-	switch h.Transition {
-	case TransitionImproved:
-		return "IMPROVED"
-	case TransitionRegressed:
-		return "REGRESSED"
-	case TransitionUnchanged:
-		return "UNCHANGED"
-	default:
-		return "NEW"
-	}
+	return TransitionLabel(fitF5UTF8(h.Transition, 64))
 }
 
 // TransitionClass returns a whitelisted CSS class for the transition badge.
 func (h HistoricalComparison) TransitionClass() string {
-	switch h.Transition {
-	case TransitionImproved:
-		return "badge-ok"
-	case TransitionRegressed:
-		return "badge-error"
-	default:
-		return "badge-neutral"
-	}
+	return TransitionClass(fitF5UTF8(h.Transition, 64))
 }
 
 // LatestVerdictLabel returns the display label of LatestVerdict.
@@ -460,33 +315,22 @@ func SummarizeReproductions(records []ReproductionRecord) *ReproductionSummary {
 	if len(records) == 0 {
 		return nil
 	}
-	s := &ReproductionSummary{Total: len(records)}
+	acc := EmptyReproSummaryAcc()
 	for _, r := range records {
-		switch r.Verdict {
-		case VerdictReproduced:
-			s.Reproduced++
-		case VerdictSignedMismatch:
-			s.SignedMismatch++
-		case VerdictUnverifiable:
-			s.Unverifiable++
-		case VerdictUnavailable:
-			s.Unavailable++
-		case VerdictInconclusive:
-			s.Inconclusive++
-		case VerdictStale:
-			s.Stale++
-		case VerdictExpired:
-			s.Expired++
-		case VerdictRevoked:
-			s.Revoked++
-		default:
-			s.Unverifiable++
-		}
-		if r.QuorumSatisfied() {
-			s.QuorumMet++
-		}
+		acc = StepReproSummary(acc, fitF5UTF8(r.Verdict, 64), r.QuorumSatisfied())
 	}
-	return s
+	return &ReproductionSummary{
+		Total:          int(acc.Total),
+		Reproduced:     int(acc.Reproduced),
+		SignedMismatch: int(acc.SignedMismatch),
+		Unverifiable:   int(acc.Unverifiable),
+		Unavailable:    int(acc.Unavailable),
+		Inconclusive:   int(acc.Inconclusive),
+		Stale:          int(acc.Stale),
+		Expired:        int(acc.Expired),
+		Revoked:        int(acc.Revoked),
+		QuorumMet:      int(acc.QuorumMet),
+	}
 }
 
 // BuildHistoricalComparisons groups reproduction records by (ArtifactName, SourceRevision),
@@ -567,17 +411,12 @@ func BuildHistoricalComparisons(records []ReproductionRecord) []HistoricalCompar
 			curr := &runs[i]
 
 			// Verdict transition
-			prevRank := verdictHealthRank(prev.Verdict)
-			currRank := verdictHealthRank(curr.Verdict)
-			switch {
-			case curr.Verdict == prev.Verdict:
-				curr.VerdictTransition = TransitionUnchanged
-			case currRank < prevRank:
-				curr.VerdictTransition = TransitionRegressed
+			curr.VerdictTransition = ClassifyTransition(fitF5UTF8(prev.Verdict, 64), fitF5UTF8(curr.Verdict, 64))
+			switch curr.VerdictTransition {
+			case TransitionRegressed:
 				hc.RegressionCount++
 				changes = append(changes, fmt.Sprintf("State regressed: %s -> %s", prev.Verdict, curr.Verdict))
-			default:
-				curr.VerdictTransition = TransitionImproved
+			case TransitionImproved:
 				changes = append(changes, fmt.Sprintf("State improved: %s -> %s", prev.Verdict, curr.Verdict))
 			}
 

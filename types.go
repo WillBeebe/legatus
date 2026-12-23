@@ -3,8 +3,28 @@ package legatus
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+func fitF5UTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
 
 const (
 	// SchemaVersion is the required schema identifier for ecosystem reports.
@@ -56,40 +76,17 @@ const (
 
 // Valid reports whether s is one of the allowed agent-report/v1 status values.
 func (s Status) Valid() bool {
-	switch s {
-	case StatusOK, StatusAttention, StatusError:
-		return true
-	default:
-		return false
-	}
+	return StatusValid(fitF5UTF8(string(s), 64))
 }
 
 // Label returns a concise uppercase display label for the status.
 func (s Status) Label() string {
-	switch s {
-	case StatusOK:
-		return "OK"
-	case StatusAttention:
-		return "ATTENTION"
-	case StatusError:
-		return "ERROR"
-	default:
-		return "UNKNOWN"
-	}
+	return StatusLabel(fitF5UTF8(string(s), 64))
 }
 
 // Symbol returns a non-color visual indicator paired with the status label.
 func (s Status) Symbol() string {
-	switch s {
-	case StatusOK:
-		return "✓"
-	case StatusAttention:
-		return "!"
-	case StatusError:
-		return "✕"
-	default:
-		return "?"
-	}
+	return StatusSymbol(fitF5UTF8(string(s), 64))
 }
 
 // DedupePolicy controls how duplicate project reports are handled during ingestion.
@@ -108,16 +105,10 @@ const (
 
 // ParseDedupePolicy validates and parses a dedupe policy flag value.
 func ParseDedupePolicy(raw string) (DedupePolicy, error) {
-	switch DedupePolicy(raw) {
-	case "", DedupeKeep:
-		return DedupeKeep, nil
-	case DedupeFirst:
-		return DedupeFirst, nil
-	case DedupeLast:
-		return DedupeLast, nil
-	default:
+	if !DedupePolicyValid(fitF5UTF8(raw, 64)) {
 		return "", fmt.Errorf("invalid dedupe policy %q (allowed: keep, first, last)", raw)
 	}
+	return DedupePolicy(NormalizeDedupePolicy(fitF5UTF8(raw, 64))), nil
 }
 
 // DuplicateKind classifies how a valid report duplicates another report.
@@ -245,25 +236,16 @@ func (r IngestedReport) IsDuplicate() bool {
 
 // DuplicateFilterTag returns the normalized filter attribute for client-side filtering.
 func (r IngestedReport) DuplicateFilterTag() string {
-	if r.DuplicateKind != DuplicateNone || r.HasLaterDuplicate {
-		return "duplicate"
-	}
-	return "unique"
+	return DuplicateFilterTag(fitF5UTF8(string(r.DuplicateKind), 32), r.HasLaterDuplicate)
 }
 
 // DuplicateBadge returns a concise human label for duplicate annotations.
 func (r IngestedReport) DuplicateBadge() string {
-	switch r.DuplicateKind {
-	case DuplicateExact:
-		return fmt.Sprintf("Exact duplicate of #%d", r.DuplicateOfIndex)
-	case DuplicateConflict:
-		return fmt.Sprintf("Project collision with #%d", r.DuplicateOfIndex)
-	default:
-		if r.HasLaterDuplicate {
-			return "Multiple reports for project"
-		}
-		return ""
-	}
+	return DuplicateBadgeLabel(
+		fitF5UTF8(string(r.DuplicateKind), 32),
+		strconv.Itoa(r.DuplicateOfIndex),
+		r.HasLaterDuplicate,
+	)
 }
 
 // InvalidCode classifies why an input failed validation or ingestion.
@@ -335,16 +317,7 @@ const (
 
 // Label returns a human-readable fleet health badge label.
 func (f FleetStatus) Label() string {
-	switch f {
-	case FleetOK:
-		return "ALL SYSTEMS OK"
-	case FleetAttention:
-		return "ATTENTION NEEDED"
-	case FleetError:
-		return "ERRORS DETECTED"
-	default:
-		return "NO VALID REPORTS"
-	}
+	return FleetStatusLabel(fitF5UTF8(string(f), 64))
 }
 
 // ReproductionRecord captures a normalized Speculum reproduction, quorum, or

@@ -930,26 +930,33 @@ func resolveDuplicates(allValid []IngestedReport, policy DedupePolicy) ([]Ingest
 }
 
 func computeFleetStatus(c Counts, repro *ReproductionSummary, hasStandaloneSpeculum bool) FleetStatus {
-	hasRepro := hasStandaloneSpeculum && repro != nil && repro.Total > 0
-	if c.Displayed == 0 && c.Invalid == 0 && !hasRepro {
-		return FleetEmpty
+	var reproTotal, reproUnver, reproExp, reproRev, reproMM, reproStale, reproInconc, reproUnavail int64
+	if repro != nil {
+		reproTotal = int64(repro.Total)
+		reproUnver = int64(repro.Unverifiable)
+		reproExp = int64(repro.Expired)
+		reproRev = int64(repro.Revoked)
+		reproMM = int64(repro.SignedMismatch)
+		reproStale = int64(repro.Stale)
+		reproInconc = int64(repro.Inconclusive)
+		reproUnavail = int64(repro.Unavailable)
 	}
-	if c.Error > 0 {
-		return FleetError
-	}
-	if hasRepro && (repro.Unverifiable > 0 || repro.Expired > 0 || repro.Revoked > 0) {
-		return FleetError
-	}
-	if c.Attention > 0 || c.Invalid > 0 || c.ConflictingDuplicates > 0 {
-		return FleetAttention
-	}
-	if hasRepro && (repro.SignedMismatch > 0 || repro.Stale > 0 || repro.Inconclusive > 0 || repro.Unavailable > 0) {
-		return FleetAttention
-	}
-	if c.Displayed == 0 && !hasRepro {
-		return FleetEmpty
-	}
-	return FleetOK
+	return FleetStatus(ComputeFleetStatusRule(
+		int64(c.Displayed),
+		int64(c.Invalid),
+		int64(c.Error),
+		int64(c.Attention),
+		int64(c.ConflictingDuplicates),
+		hasStandaloneSpeculum,
+		reproTotal,
+		reproUnver,
+		reproExp,
+		reproRev,
+		reproMM,
+		reproStale,
+		reproInconc,
+		reproUnavail,
+	))
 }
 
 func extractEvidenceFields(result map[string]any, maxFieldPrettyBytes int) []EvidenceField {

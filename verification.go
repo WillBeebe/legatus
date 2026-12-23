@@ -30,83 +30,28 @@ const (
 
 // Valid reports whether v is one of the five Phase 2 verification states.
 func (v VerificationState) Valid() bool {
-	switch v {
-	case VerificationCurrent, VerificationHistoricalOnly, VerificationUnsigned, VerificationInvalid, VerificationTrustOutOfDate:
-		return true
-	default:
-		return false
-	}
+	return VerificationValid(fitF5UTF8(string(v), 64))
 }
 
 // Label returns a concise uppercase display label for the verification state.
 func (v VerificationState) Label() string {
-	switch v {
-	case VerificationCurrent:
-		return "VERIFIED · CURRENT"
-	case VerificationHistoricalOnly:
-		return "HISTORICAL ONLY"
-	case VerificationUnsigned:
-		return "UNSIGNED"
-	case VerificationInvalid:
-		return "INVALID SIG"
-	case VerificationTrustOutOfDate:
-		return "TRUST OUT OF DATE"
-	default:
-		return "INVALID SIG"
-	}
+	return VerificationLabel(fitF5UTF8(string(v), 64))
 }
 
 // Symbol returns a non-color visual indicator paired with the verification label.
 func (v VerificationState) Symbol() string {
-	switch v {
-	case VerificationCurrent:
-		return "✓"
-	case VerificationHistoricalOnly:
-		return "◷"
-	case VerificationUnsigned:
-		return "○"
-	case VerificationInvalid:
-		return "✕"
-	case VerificationTrustOutOfDate:
-		return "↻"
-	default:
-		return "✕"
-	}
+	return VerificationSymbol(fitF5UTF8(string(v), 64))
 }
 
 // BadgeClass returns the CSS badge class for the verification state.
 func (v VerificationState) BadgeClass() string {
-	switch v {
-	case VerificationCurrent:
-		return "badge-verify-current"
-	case VerificationHistoricalOnly:
-		return "badge-verify-historical_only"
-	case VerificationUnsigned:
-		return "badge-verify-unsigned"
-	case VerificationInvalid:
-		return "badge-verify-invalid"
-	case VerificationTrustOutOfDate:
-		return "badge-verify-trust_out_of_date"
-	default:
-		return "badge-verify-invalid"
-	}
+	return VerificationBadgeClass(fitF5UTF8(string(v), 64))
 }
 
 // AuthorityNote returns an explicit non-ambiguous summary of what the
 // verification state does and does not authorize.
 func (v VerificationState) AuthorityNote() string {
-	switch v {
-	case VerificationCurrent:
-		return "Verified against current trust snapshot (signature only; does not validate payload claims)"
-	case VerificationHistoricalOnly:
-		return "Historical review only — no live authority"
-	case VerificationUnsigned:
-		return "Unsigned — no detached attestation verified"
-	case VerificationTrustOutOfDate:
-		return "Trust checkpoint or time-authority status is out of date — refresh required"
-	default:
-		return "Cryptographic verification failed — do not rely on signature"
-	}
+	return VerificationAuthorityNote(fitF5UTF8(string(v), 64))
 }
 
 // ReportVerification holds trusted local verification metadata bound to one
@@ -293,7 +238,15 @@ func resolveReportVerification(in Input, rawSHA256 string, sizeBytes int64, sour
 }
 
 func validateMatchedVerification(rv ReportVerification, rawSHA256 string, sizeBytes int64) ReportVerification {
-	if !rv.State.Valid() {
+	verdict := CheckMatchedVerification(
+		rv.State.Valid(),
+		fitF5UTF8(rv.ReportSHA256, 128),
+		fitF5UTF8(rawSHA256, 128),
+		rv.ReportSize,
+		sizeBytes,
+	)
+	switch verdict {
+	case "malformed":
 		return ReportVerification{
 			State:        VerificationInvalid,
 			Source:       rv.Source,
@@ -302,8 +255,7 @@ func validateMatchedVerification(rv ReportVerification, rawSHA256 string, sizeBy
 			FailureCode:  "malformed",
 			Detail:       fmt.Sprintf("unsupported verification state %q", rv.State),
 		}
-	}
-	if rv.ReportSHA256 != "" && rv.ReportSHA256 != rawSHA256 {
+	case "digest_mismatch":
 		return ReportVerification{
 			State:        VerificationInvalid,
 			Source:       rv.Source,
@@ -312,8 +264,7 @@ func validateMatchedVerification(rv ReportVerification, rawSHA256 string, sizeBy
 			FailureCode:  "digest_mismatch",
 			Detail:       "report bytes do not match verified SHA-256",
 		}
-	}
-	if rv.ReportSize > 0 && rv.ReportSize != sizeBytes {
+	case "size_mismatch":
 		return ReportVerification{
 			State:        VerificationInvalid,
 			Source:       rv.Source,
@@ -322,8 +273,9 @@ func validateMatchedVerification(rv ReportVerification, rawSHA256 string, sizeBy
 			FailureCode:  "digest_mismatch",
 			Detail:       "report size does not match verified byte count",
 		}
+	default:
+		rv.ReportSHA256 = rawSHA256
+		rv.ReportSize = sizeBytes
+		return rv
 	}
-	rv.ReportSHA256 = rawSHA256
-	rv.ReportSize = sizeBytes
-	return rv
 }
