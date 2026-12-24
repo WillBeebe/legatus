@@ -1,0 +1,1588 @@
+fari 5
+
+export application farirepro
+
+profile
+  name "legatus_farirepro"
+  max_loop_steps 8388608
+  max_alloc_bytes 134217728
+  max_call_depth 32
+  allow_float64 false
+  require_serializable_checkpoints true
+end
+
+export record ReproRecordF5
+  source: Utf8<0, 512>
+  project: Utf8<0, 256>
+  ingested_at: Utf8<0, 128>
+  artifact_name: Utf8<0, 512>
+  artifact_sha256: Utf8<0, 128>
+  source_revision: Utf8<0, 256>
+  recipe_digest: Utf8<0, 128>
+  method: Utf8<0, 128>
+  verdict: Utf8<0, 64>
+  quorum_k: Int64
+  quorum_n: Int64
+  distinct_operators: Int64
+  distinct_hosts: Int64
+  capsule_sha256: Utf8<0, 128>
+  signers: Seq<Utf8<0, 256>, 0, 128>
+  timestamp_utc: Utf8<0, 128>
+  report_kind: Utf8<0, 128>
+  method_policy_sha256: Utf8<0, 128>
+  valid_count: Int64
+  agreeing_count: Int64
+  min_distinct_operators: Int64
+  min_distinct_hosts: Int64
+  distinct_signers: Int64
+  independence_status: Utf8<0, 64>
+  disclosure_mode: Utf8<0, 64>
+  disclosure_policy_mode: Utf8<0, 64>
+  redacted_count: Int64
+  encrypted_count: Int64
+  entry_count: Int64
+  capsule_id: Utf8<0, 256>
+  parent_capsule_sha256: Utf8<0, 128>
+  tree_sha256: Utf8<0, 128>
+  seal_signer_id: Utf8<0, 256>
+  seal_verified: Bool
+  expires_at_utc: Utf8<0, 128>
+  environment_digest: Utf8<0, 128>
+  environment_summary: Utf8<0, 1024>
+  secondary_sha256: Utf8<0, 128>
+  reason_codes: Seq<Utf8<0, 256>, 0, 128>
+  summary: Utf8<0, 1024>
+  input_index: Int64
+  verdict_transition: Utf8<0, 64>
+  digest_flipped_from_prev: Bool
+  method_changed_from_prev: Bool
+  environment_changed_from_prev: Bool
+  search_index: Utf8<0, 16384>
+end
+
+export record HistGroupKeyF5
+  key_id: Utf8<0, 1024>
+  art_lower: Utf8<0, 512>
+  rev_lower: Utf8<0, 256>
+  artifact_name: Utf8<0, 512>
+  source_revision: Utf8<0, 256>
+end
+
+export record ReproRunSortKeyF5
+  has_time: Bool
+  unix_sec: Int64
+  nsec: Int64
+  input_index: Int64
+  source: Utf8<0, 512>
+end
+
+export record HistAccumF5
+  reg_cnt: Int64
+  flip_cnt: Int64
+  has_flip: Bool
+  has_meth: Bool
+  has_env: Bool
+end
+
+export record HistStepOutF5
+  acc: HistAccumF5
+  verdict_transition: Utf8<0, 64>
+  digest_flipped: Bool
+  method_changed: Bool
+  env_changed: Bool
+  changes: Seq<Utf8<0, 1024>, 0, 8>
+end
+
+export record MergeMetaInF5
+  dst_has_art_name: Bool
+  src_has_art_name: Bool
+  dst_has_art_sha: Bool
+  src_has_art_sha: Bool
+  dst_has_sec_sha: Bool
+  src_has_sec_sha: Bool
+  src_sec_eq_dst_art: Bool
+  dst_has_src_rev: Bool
+  src_has_src_rev: Bool
+  dst_has_recipe: Bool
+  src_has_recipe: Bool
+  dst_method: Utf8<0, 128>
+  src_method: Utf8<0, 128>
+  dst_has_pol_sha: Bool
+  src_has_pol_sha: Bool
+  dst_quorum_k: Int64
+  src_quorum_k: Int64
+  dst_quorum_n: Int64
+  src_quorum_n: Int64
+  dst_valid_count: Int64
+  src_valid_count: Int64
+  dst_agreeing_count: Int64
+  src_agreeing_count: Int64
+  dst_distinct_ops: Int64
+  src_distinct_ops: Int64
+  dst_distinct_hosts: Int64
+  src_distinct_hosts: Int64
+  dst_min_ops: Int64
+  src_min_ops: Int64
+  dst_min_hosts: Int64
+  src_min_hosts: Int64
+  dst_distinct_signers: Int64
+  src_distinct_signers: Int64
+  combined_signers_len: Int64
+  dst_has_ts: Bool
+  src_has_ts: Bool
+  dst_has_exp: Bool
+  src_has_exp: Bool
+  dst_has_env_dig: Bool
+  src_has_env_dig: Bool
+  dst_env_sum_replaceable: Bool
+  src_has_env_sum: Bool
+  dst_has_summary: Bool
+  src_has_summary: Bool
+end
+
+export record MergePlanF5
+  take_art_name: Bool
+  take_art_sha: Bool
+  take_sec_sha: Bool
+  take_src_rev: Bool
+  take_recipe: Bool
+  take_method: Bool
+  take_pol_sha: Bool
+  quorum_k: Int64
+  quorum_n: Int64
+  valid_count: Int64
+  agreeing_count: Int64
+  distinct_ops: Int64
+  distinct_hosts: Int64
+  min_ops: Int64
+  min_hosts: Int64
+  distinct_signers: Int64
+  take_ts: Bool
+  take_exp: Bool
+  take_env_dig: Bool
+  take_env_sum: Bool
+  take_summary: Bool
+end
+
+export record FinalizeOutF5
+  verdict: Utf8<0, 64>
+  expired_hit: Bool
+  distinct_signers: Int64
+  independence_status: Utf8<0, 64>
+end
+
+export record HistSummaryF5
+  artifact_name: Utf8<0, 512>
+  source_revision: Utf8<0, 256>
+  latest_verdict: Utf8<0, 64>
+  previous_verdict: Utf8<0, 64>
+  transition: Utf8<0, 64>
+  run_count: Int64
+  latest_sha256: Utf8<0, 128>
+  previous_sha256: Utf8<0, 128>
+  digest_flip: Bool
+  digest_flip_count: Int64
+  state_regression: Bool
+  regression_count: Int64
+  method_changed: Bool
+  latest_method: Utf8<0, 128>
+  previous_method: Utf8<0, 128>
+  environment_changed: Bool
+  latest_environment: Utf8<0, 1024>
+  previous_environment: Utf8<0, 1024>
+end
+
+export record TimestampParseF5
+  ok: Bool
+  unix_sec: Int64
+  nsec: Int64
+  canonical_utc: Utf8<0, 128>
+end
+
+export record KVEntryF5
+  key: Utf8<0, 512>
+  value: Utf8<0, 1024>
+end
+
+export record CapsuleEntryCheckIn
+  path: Utf8<0, 512>
+  sha256: Utf8<0, 128>
+  size: Int64
+  redacted: Bool
+  encrypted: Bool
+  encrypted_path: Utf8<0, 512>
+  encrypted_sha256: Utf8<0, 128>
+end
+
+export record CapsuleHeaderOutF5
+  ok: Bool
+  error_msg: Utf8<0, 512>
+  normalized_verdict: Utf8<0, 64>
+end
+
+export record CapsuleEntryStepOutF5
+  ok: Bool
+  error_msg: Utf8<0, 512>
+  tree_line: Utf8<0, 1024>
+  is_artifact: Bool
+  artifact_name: Utf8<0, 512>
+  artifact_sha256: Utf8<0, 128>
+  is_redacted: Bool
+  is_encrypted: Bool
+end
+
+export record PathCheckF5
+  ok: Bool
+  error_msg: Utf8<0, 128>
+end
+
+export record FarisFramingInF5
+  raw_len: Int64
+  magic_ok: Bool
+  footer_ok: Bool
+  flags: Int64
+  reserved: Int64
+  header_len: Int64
+  max_header_bytes: Int64
+  payload_len: Int64
+  max_entry_bytes: Int64
+end
+
+export record FarisHeaderMetaInF5
+  schema: Utf8<0, 128>
+  content_kind: Utf8<0, 64>
+  signer_pub_ok: Bool
+  signer_id_ok: Bool
+  signer_ed_ok: Bool
+  content_sha: Utf8<0, 128>
+  content_sha_ok: Bool
+  content_size: Int64
+  manifest_size: Int64
+  is_embedded: Bool
+  payload_eq: Bool
+  created_at_utc: Utf8<0, 128>
+  expires_at_utc: Utf8<0, 128>
+  has_retention: Bool
+  ret_mode: Utf8<0, 64>
+  ret_min_utc: Utf8<0, 128>
+  ret_max_utc: Utf8<0, 128>
+end
+
+pure fn cat128(a: Utf8<0, 128>, b: Utf8<0, 128>) -> Utf8<0, 128>
+  let r: Result<Utf8<0, 128>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+  let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+  let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat16k(a: Utf8<0, 16384>, b: Utf8<0, 16384>) -> Utf8<0, 16384>
+  let r: Result<Utf8<0, 16384>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn slice_u8_64(s: Utf8<0, 512>, start: UInt64, end_i: UInt64) -> Utf8<0, 64>
+  let r: Result<Utf8<0, 64>, Unit> = s.byte_slice(start, end_i)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn slice_u8_128(s: Utf8<0, 256>, start: UInt64, end_i: UInt64) -> Utf8<0, 128>
+  let r: Result<Utf8<0, 128>, Unit> = s.byte_slice(start, end_i)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn slice_u8_512(s: Utf8<0, 512>, start: UInt64, end_i: UInt64) -> Utf8<0, 512>
+  let r: Result<Utf8<0, 512>, Unit> = s.byte_slice(start, end_i)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn slice_u8_16k(s: Utf8<0, 16384>, start: UInt64, end_i: UInt64) -> Utf8<0, 16384>
+  let r: Result<Utf8<0, 16384>, Unit> = s.byte_slice(start, end_i)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn to_256(s: Utf8<0, 1024>) -> Utf8<0, 256>
+  let n: UInt64 = s.byte_len()
+  if n <= 256u64 then
+    let r: Result<Utf8<0, 256>, Unit> = s.byte_slice(0u64, n)
+    match r Ok(v) -> v Err(_) -> "" end
+  else
+    let cut: UInt64 = repeat max_iters 5 with i: UInt64 = 256u64
+      if i == 0u64 then break 0u64 end
+      let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+      if b < 128u8 || b >= 192u8 then break i end
+      continue(i - 1u64)
+    end
+    let r: Result<Utf8<0, 256>, Unit> = s.byte_slice(0u64, cut)
+    match r Ok(v) -> v Err(_) -> "" end
+  end
+end
+
+pure fn lower_byte_char(b: UInt8) -> Utf8<1, 1>
+  match b
+    65u8 -> "a"
+    66u8 -> "b"
+    67u8 -> "c"
+    68u8 -> "d"
+    69u8 -> "e"
+    70u8 -> "f"
+    71u8 -> "g"
+    72u8 -> "h"
+    73u8 -> "i"
+    74u8 -> "j"
+    75u8 -> "k"
+    76u8 -> "l"
+    77u8 -> "m"
+    78u8 -> "n"
+    79u8 -> "o"
+    80u8 -> "p"
+    81u8 -> "q"
+    82u8 -> "r"
+    83u8 -> "s"
+    84u8 -> "t"
+    85u8 -> "u"
+    86u8 -> "v"
+    87u8 -> "w"
+    88u8 -> "x"
+    89u8 -> "y"
+    90u8 -> "z"
+    _ -> "a"
+  end
+end
+
+pure fn ascii_lower_512(s: Utf8<0, 512>) -> Utf8<0, 512>
+  let n: UInt64 = s.byte_len()
+  let has_upper: Bool = repeat max_iters 513 with i: UInt64 = 0u64
+    if i >= n then break false end
+    let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+    if b >= 65u8 && b <= 90u8 then break true end
+    continue(i + 1u64)
+  end
+  if !has_upper then
+    s
+  else
+    repeat max_iters 513 with i: UInt64 = 0u64, acc: Utf8<0, 512> = ""
+      if i >= n then break acc end
+      let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+      if b >= 65u8 && b <= 90u8 then
+        continue(i + 1u64, cat512(acc, lower_byte_char(b)))
+      else
+        let next_i: UInt64 = if b < 128u8 then
+          i + 1u64
+        else
+          if b < 224u8 then
+            i + 2u64
+          else
+            if b < 240u8 then i + 3u64 else i + 4u64 end
+          end
+        end
+        let end_i: UInt64 = if next_i > n then n else next_i end
+        let ch: Utf8<0, 512> = slice_u8_512(s, i, end_i)
+        continue(end_i, cat512(acc, ch))
+      end
+    end
+  end
+end
+
+pure fn ascii_lower_16k(s: Utf8<0, 16384>) -> Utf8<0, 16384>
+  let n: UInt64 = s.byte_len()
+  let has_upper: Bool = repeat max_iters 16385 with i: UInt64 = 0u64
+    if i >= n then break false end
+    let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+    if b >= 65u8 && b <= 90u8 then break true end
+    continue(i + 1u64)
+  end
+  if !has_upper then
+    s
+  else
+    repeat max_iters 16385 with i: UInt64 = 0u64, acc: Utf8<0, 16384> = ""
+      if i >= n then break acc end
+      let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+      if b >= 65u8 && b <= 90u8 then
+        continue(i + 1u64, cat16k(acc, lower_byte_char(b)))
+      else
+        let next_i: UInt64 = if b < 128u8 then
+          i + 1u64
+        else
+          if b < 224u8 then
+            i + 2u64
+          else
+            if b < 240u8 then i + 3u64 else i + 4u64 end
+          end
+        end
+        let end_i: UInt64 = if next_i > n then n else next_i end
+        let ch: Utf8<0, 16384> = slice_u8_16k(s, i, end_i)
+        continue(end_i, cat16k(acc, ch))
+      end
+    end
+  end
+end
+
+pure fn digit_char(d: Int64) -> Utf8<1, 1>
+  match d
+    0i64 -> "0"
+    1i64 -> "1"
+    2i64 -> "2"
+    3i64 -> "3"
+    4i64 -> "4"
+    5i64 -> "5"
+    6i64 -> "6"
+    7i64 -> "7"
+    8i64 -> "8"
+    _ -> "9"
+  end
+end
+
+pure fn cat32(a: Utf8<0, 32>, b: Utf8<0, 32>) -> Utf8<0, 32>
+  let r: Result<Utf8<0, 32>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn i64_to_str(v: Int64) -> Utf8<0, 32>
+  if v == 0i64 then
+    "0"
+  else
+    if v < 0i64 then
+      let mag: UInt64 = if v == -9223372036854775807i64 - 1i64 then
+        9223372036854775808u64
+      else
+        ((-v) as UInt64)
+      end
+      let body: Utf8<0, 32> = repeat max_iters 24 with cur: UInt64 = mag, acc: Utf8<0, 32> = ""
+        if cur == 0u64 then break acc end
+        let ch: Utf8<1, 1> = digit_char((cur % 10u64) as Int64)
+        continue(cur / 10u64, cat32(ch, acc))
+      end
+      cat32("-", body)
+    else
+      repeat max_iters 24 with cur: UInt64 = (v as UInt64), acc: Utf8<0, 32> = ""
+        if cur == 0u64 then break acc end
+        let ch: Utf8<1, 1> = digit_char((cur % 10u64) as Int64)
+        continue(cur / 10u64, cat32(ch, acc))
+      end
+    end
+  end
+end
+
+pure fn cmp_utf8_512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Int8
+  if str_eq(a, b) then
+    0i8
+  else
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 513 with i: UInt64 = 0u64
+      if i >= lim then
+        if la < lb then break -1i8 end
+        if la > lb then break 1i8 end
+        break 0i8
+      end
+      let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+      let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+      if ba < bb then break -1i8 end
+      if ba > bb then break 1i8 end
+      continue(i + 1u64)
+    end
+  end
+end
+
+pure fn cmp_utf8_256(a: Utf8<0, 256>, b: Utf8<0, 256>) -> Int8
+  cmp_utf8_512(a, b)
+end
+
+pure fn cmp_entry(a: CapsuleEntryCheckIn, b: CapsuleEntryCheckIn) -> Int8
+  cmp_utf8_512(a.path, b.path)
+end
+
+pure fn repro_is_valid_verdict(v: Utf8<0, 64>) -> Bool
+  str_eq(v, "reproduced") || str_eq(v, "signed_mismatch") || str_eq(v, "unverifiable") || str_eq(v, "unavailable") || str_eq(v, "inconclusive") || str_eq(v, "stale") || str_eq(v, "expired") || str_eq(v, "revoked")
+end
+
+export pure fn repro_normalize_verdict(raw: Utf8<0, 64>) -> Utf8<0, 64>
+  let lo: Utf8<0, 512> = ascii_lower_512(raw.trim())
+  let cut: UInt64 = if lo.byte_len() > 64u64 then 64u64 else lo.byte_len() end
+  let s: Utf8<0, 64> = slice_u8_64(lo, 0u64, cut)
+  if repro_is_valid_verdict(s) then s else "" end
+end
+
+pure fn repro_health_rank(v: Utf8<0, 64>) -> Int64
+  if str_eq(v, "reproduced") then
+    8i64
+  else
+    if str_eq(v, "inconclusive") then
+      7i64
+    else
+      if str_eq(v, "unavailable") then
+        6i64
+      else
+        if str_eq(v, "stale") then
+          5i64
+        else
+          if str_eq(v, "expired") then
+            4i64
+          else
+            if str_eq(v, "signed_mismatch") then
+              3i64
+            else
+              if str_eq(v, "unverifiable") then
+                2i64
+              else
+                if str_eq(v, "revoked") then 1i64 else 0i64 end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn repro_classify_transition(prev_v: Utf8<0, 64>, curr_v: Utf8<0, 64>) -> Utf8<0, 64>
+  if str_eq(prev_v, curr_v) then
+    "unchanged"
+  else
+    if repro_health_rank(curr_v) < repro_health_rank(prev_v) then "regressed" else "improved" end
+  end
+end
+
+pure fn repro_first_non_empty_1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+  let ta: Utf8<0, 1024> = a.trim()
+  let tb: Utf8<0, 1024> = b.trim()
+  if !str_eq(ta, "") then ta else tb end
+end
+
+export pure fn repro_short_hex(s: Utf8<0, 1024>, n: Int64) -> Utf8<0, 1024>
+  if n <= 0i64 then
+    ""
+  else
+    let lim: UInt64 = if n > 1024i64 then 1024u64 else (n as UInt64) end
+    let slen: UInt64 = s.byte_len()
+    let cut: UInt64 = if slen <= lim then slen else lim end
+    let r: Result<Utf8<0, 1024>, Unit> = s.byte_slice(0u64, cut)
+    match r Ok(v) -> v Err(_) -> "" end
+  end
+end
+
+export pure fn repro_display_target(artifact_name: Utf8<0, 512>, capsule_id: Utf8<0, 256>, source_rev: Utf8<0, 256>, project: Utf8<0, 256>) -> Utf8<0, 512>
+  if !str_eq(artifact_name.trim(), "") then
+    artifact_name
+  else
+    if !str_eq(capsule_id.trim(), "") then
+      cat512(capsule_id, "")
+    else
+      if !str_eq(source_rev.trim(), "") then cat512(source_rev, "") else cat512(project, "") end
+    end
+  end
+end
+
+export pure fn repro_effective_time(ts_utc: Utf8<0, 128>, ingested_at: Utf8<0, 128>) -> Utf8<0, 128>
+  if !str_eq(ts_utc.trim(), "") then ts_utc else ingested_at end
+end
+
+export pure fn repro_quorum_badge(k: Int64, n: Int64, agreeing: Int64, valid_c: Int64) -> Utf8<0, 128>
+  if k <= 0i64 || n <= 0i64 then
+    ""
+  else
+    let base: Utf8<0, 128> = cat128(cat128("Quorum ", i64_to_str(k)), cat128("/", i64_to_str(n)))
+    if agreeing > 0i64 then
+      cat128(base, cat128(" (", cat128(i64_to_str(agreeing), " agreeing)")))
+    else
+      if valid_c > 0i64 then
+        cat128(base, cat128(" (", cat128(i64_to_str(valid_c), " valid)")))
+      else
+        base
+      end
+    end
+  end
+end
+
+export pure fn repro_independence_badge(status: Utf8<0, 64>, d_ops: Int64, d_hosts: Int64, d_signers: Int64) -> Utf8<0, 128>
+  if str_eq(status, "independent") then
+    if d_ops > 0i64 && d_hosts > 0i64 then
+      cat128(cat128("Independent (", i64_to_str(d_ops)), cat128(" ops · ", cat128(i64_to_str(d_hosts), " hosts)")))
+    else
+      "Independent"
+    end
+  else
+    if str_eq(status, "same_operator") then
+      if d_ops > 0i64 then cat128("Anti-Sybil: Same Operator (", cat128(i64_to_str(d_ops), " op)")) else "Anti-Sybil: Same Operator" end
+    else
+      if str_eq(status, "same_host") then
+        if d_hosts > 0i64 then cat128("Anti-Sybil: Same Host (", cat128(i64_to_str(d_hosts), " host)")) else "Anti-Sybil: Same Host" end
+      else
+        if str_eq(status, "insufficient") then
+          if d_ops > 0i64 || d_hosts > 0i64 then
+            cat128(cat128("Insufficient Independence (", i64_to_str(d_ops)), cat128(" op · ", cat128(i64_to_str(d_hosts), " host)")))
+          else
+            "Insufficient Independence"
+          end
+        else
+          if str_eq(status, "distinct_keys_only") then
+            if d_signers > 0i64 then cat128("Distinct Keys Only (", cat128(i64_to_str(d_signers), " signers)")) else "Distinct Keys Only" end
+          else
+            if str_eq(status, "single_builder") then "Single Builder" else "" end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn repro_disclosure_badge(mode_raw: Utf8<0, 64>, redacted_count: Int64, encrypted_count: Int64) -> Utf8<0, 128>
+  let lo: Utf8<0, 512> = ascii_lower_512(mode_raw.trim())
+  if str_eq(lo, "") then
+    ""
+  else
+    if str_eq(lo, "full") then
+      "Disclosure: Full"
+    else
+      if str_eq(lo, "redacted") then
+        if redacted_count > 0i64 then cat128("Disclosure: Redacted (", cat128(i64_to_str(redacted_count), " redacted)")) else "Disclosure: Redacted" end
+      else
+        if str_eq(lo, "encrypted") then
+          if encrypted_count > 0i64 && redacted_count > 0i64 then
+            cat128(cat128("Disclosure: Encrypted (", i64_to_str(encrypted_count)), cat128(" .farix · ", cat128(i64_to_str(redacted_count), " redacted)")))
+          else
+            if encrypted_count > 0i64 then cat128("Disclosure: Encrypted (", cat128(i64_to_str(encrypted_count), " .farix)")) else "Disclosure: Encrypted" end
+          end
+        else
+          let cut: UInt64 = if lo.byte_len() > 64u64 then 64u64 else lo.byte_len() end
+          cat128("Disclosure: ", slice_u8_64(lo, 0u64, cut))
+        end
+      end
+    end
+  end
+end
+
+export pure fn repro_has_changes(digest_flip: Bool, state_reg: Bool, method_chg: Bool, env_chg: Bool, changes_len: Int64) -> Bool
+  digest_flip || state_reg || method_chg || env_chg || changes_len > 0i64
+end
+
+pure fn seq_contains_256(xs: Seq<Utf8<0, 256>, 0, 128>, target: Utf8<0, 256>) -> Bool
+  fold xs init false max_steps 129 |acc, item, _idx|
+    if str_eq(item, target) then fold_break(true) else fold_continue(acc) end
+  end
+end
+
+pure fn seq_app_256(xs: Seq<Utf8<0, 256>, 0, 128>, v: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 128>
+  let r: Result<Seq<Utf8<0, 256>, 0, 128>, Unit> = xs.append(v)
+  match r Ok(n) -> n Err(_) -> xs end
+end
+
+pure fn set_add_256(s: Set<Utf8<0, 256>, 128>, v: Utf8<0, 256>) -> Set<Utf8<0, 256>, 128>
+  let r: Result<Set<Utf8<0, 256>, 128>, Unit> = s.add(v)
+  match r Ok(n) -> n Err(_) -> s end
+end
+
+export pure fn repro_unique_sorted_256(xs: Seq<Utf8<0, 256>, 0, 128>) -> Seq<Utf8<0, 256>, 0, 128>
+  let collected: (Set<Utf8<0, 256>, 128>, Seq<Utf8<0, 256>, 0, 128>) = fold xs init (set_new<Utf8<0, 256>, 128>(), [; cap 128]) max_steps 129 |acc, raw, _idx|
+    let t: Utf8<0, 256> = raw.trim()
+    if str_eq(t, "") || acc.0.has(t) then
+      fold_continue(acc)
+    else
+      fold_continue((set_add_256(acc.0, t), seq_app_256(acc.1, t)))
+    end
+  end
+  collected.1.sort(cmp_utf8_256)
+end
+
+export pure fn repro_merge_strings(a: Seq<Utf8<0, 256>, 0, 128>, b: Seq<Utf8<0, 256>, 0, 128>) -> Seq<Utf8<0, 256>, 0, 128>
+  if b.len() == 0u64 then
+    a
+  else
+    let combined: Seq<Utf8<0, 256>, 0, 128> = fold b init a max_steps 129 |acc, item, _idx|
+      fold_continue(seq_app_256(acc, item))
+    end
+    repro_unique_sorted_256(combined)
+  end
+end
+
+export pure fn repro_infer_verdict_from_reasons(reasons: Seq<Utf8<0, 256>, 0, 128>, fallback: Utf8<0, 64>) -> Utf8<0, 64>
+  if seq_contains_256(reasons, "revoked") then
+    "revoked"
+  else
+    if seq_contains_256(reasons, "expired") then
+      "expired"
+    else
+      if seq_contains_256(reasons, "stale") then
+        "stale"
+      else
+        if seq_contains_256(reasons, "unavailable") then
+          "unavailable"
+        else
+          if seq_contains_256(reasons, "inconclusive") then
+            "inconclusive"
+          else
+            if seq_contains_256(reasons, "artifact_digest_mismatch") || seq_contains_256(reasons, "signed_mismatch") then "signed_mismatch" else fallback end
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn compute_quorum_indep(d_ops: Int64, d_hosts: Int64, min_ops_in: Int64, min_hosts_in: Int64, quorum_k: Int64, verdict: Utf8<0, 64>, valid_count: Int64) -> Utf8<0, 64>
+  let min_ops: Int64 = if min_ops_in <= 0i64 then 2i64 else min_ops_in end
+  let min_hosts: Int64 = if min_hosts_in <= 0i64 then 2i64 else min_hosts_in end
+  if d_ops >= min_ops && d_hosts >= min_hosts then
+    "independent"
+  else
+    if d_ops > 0i64 || d_hosts > 0i64 then
+      if str_eq(verdict, "unavailable") && valid_count > 0i64 && valid_count < quorum_k then
+        ""
+      else
+        let op_fail: Bool = d_ops < min_ops
+        let host_fail: Bool = d_hosts < min_hosts
+        if op_fail && host_fail then
+          "insufficient"
+        else
+          if op_fail then "same_operator" else "same_host" end
+        end
+      end
+    else
+      ""
+    end
+  end
+end
+
+export pure fn repro_compute_independence(
+  reasons: Seq<Utf8<0, 256>, 0, 128>,
+  quorum_k: Int64,
+  min_ops_in: Int64,
+  min_hosts_in: Int64,
+  d_ops: Int64,
+  d_hosts: Int64,
+  d_signers: Int64,
+  verdict: Utf8<0, 64>,
+  valid_count: Int64,
+  signers_len: Int64
+) -> Utf8<0, 64>
+  let has_same_op: Bool = seq_contains_256(reasons, "same_operator")
+  let has_same_host: Bool = seq_contains_256(reasons, "same_host")
+  let has_insuff: Bool = seq_contains_256(reasons, "insufficient_independence")
+  if has_same_op && has_same_host then
+    "insufficient"
+  else
+    if has_same_op then
+      "same_operator"
+    else
+      if has_same_host then
+        "same_host"
+      else
+        if has_insuff then
+          "insufficient"
+        else
+          if quorum_k >= 2i64 then
+            compute_quorum_indep(d_ops, d_hosts, min_ops_in, min_hosts_in, quorum_k, verdict, valid_count)
+          else
+            if quorum_k == 1i64 then
+              "single_builder"
+            else
+              if d_ops >= 2i64 && d_hosts >= 2i64 then
+                "independent"
+              else
+                if d_signers >= 2i64 then
+                  if d_ops == 1i64 && d_hosts == 1i64 then
+                    "insufficient"
+                  else
+                    if d_ops == 1i64 then
+                      "same_operator"
+                    else
+                      if d_hosts == 1i64 then "same_host" else "distinct_keys_only" end
+                    end
+                  end
+                else
+                  if d_signers == 1i64 || signers_len == 1i64 then "single_builder" else "" end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn is_digit(b: UInt8) -> Bool
+  b >= 48u8 && b <= 57u8
+end
+
+pure fn is_lower_hex_byte(b: UInt8) -> Bool
+  (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+export pure fn repro_is_lower_hex64(s: Utf8<0, 128>) -> Bool
+  if s.byte_len() != 64u64 then
+    false
+  else
+    repeat max_iters 65 with i: UInt64 = 0u64
+      if i >= 64u64 then break true end
+      if !is_lower_hex_byte(s.byte_at(i).unwrap_or(0u8)) then break false end
+      continue(i + 1u64)
+    end
+  end
+end
+
+pure fn parse_two_digits(s: Utf8<0, 128>, pos: UInt64) -> Int64
+  let a: UInt8 = s.byte_at(pos).unwrap_or(0u8)
+  let b: UInt8 = s.byte_at(pos + 1u64).unwrap_or(0u8)
+  if !is_digit(a) || !is_digit(b) then
+    -1i64
+  else
+    ((a - 48u8) as Int64) * 10i64 + ((b - 48u8) as Int64)
+  end
+end
+
+pure fn parse_four_digits(s: Utf8<0, 128>, pos: UInt64) -> Int64
+  let hi: Int64 = parse_two_digits(s, pos)
+  let lo: Int64 = parse_two_digits(s, pos + 2u64)
+  if hi < 0i64 || lo < 0i64 then -1i64 else hi * 100i64 + lo end
+end
+
+pure fn is_leap_year(y: Int64) -> Bool
+  (y % 4i64 == 0i64 && y % 100i64 != 0i64) || (y % 400i64 == 0i64)
+end
+
+pure fn days_in_month(y: Int64, m: Int64) -> Int64
+  match m
+    1i64 -> 31i64
+    2i64 -> if is_leap_year(y) then 29i64 else 28i64 end
+    3i64 -> 31i64
+    4i64 -> 30i64
+    5i64 -> 31i64
+    6i64 -> 30i64
+    7i64 -> 31i64
+    8i64 -> 31i64
+    9i64 -> 30i64
+    10i64 -> 31i64
+    11i64 -> 30i64
+    12i64 -> 31i64
+    _ -> 0i64
+  end
+end
+
+pure fn days_from_civil(yr: Int64, mo: Int64, dy: Int64) -> Int64
+  let y: Int64 = if mo <= 2i64 then yr - 1i64 else yr end
+  let era: Int64 = if y >= 0i64 then y / 400i64 else (y - 399i64) / 400i64 end
+  let yoe: Int64 = y - era * 400i64
+  let m_off: Int64 = if mo > 2i64 then mo - 3i64 else mo + 9i64 end
+  let doy: Int64 = (153i64 * m_off + 2i64) / 5i64 + dy - 1i64
+  let doe: Int64 = yoe * 365i64 + yoe / 4i64 - yoe / 100i64 + doy
+  era * 146097i64 + doe - 719468i64
+end
+
+pure fn scale_frac_nsec(digits: UInt64, acc: Int64) -> Int64
+  repeat max_iters 10 with rem: UInt64 = 9u64 - digits, s_acc: Int64 = acc
+    if rem == 0u64 then break s_acc end
+    continue(rem - 1u64, s_acc * 10i64)
+  end
+end
+
+pure fn cat8(a: Utf8<0, 8>, b: Utf8<0, 8>) -> Utf8<0, 8>
+  let r: Result<Utf8<0, 8>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat16(a: Utf8<0, 16>, b: Utf8<0, 16>) -> Utf8<0, 16>
+  let r: Result<Utf8<0, 16>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn format_2digits(v: Int64) -> Utf8<0, 8>
+  let cl: Int64 = if v < 0i64 then 0i64 else v end
+  let hi: Utf8<1, 1> = digit_char((cl / 10i64) % 10i64)
+  let lo: Utf8<1, 1> = digit_char(cl % 10i64)
+  cat8(hi, lo)
+end
+
+pure fn format_4digits(v: Int64) -> Utf8<0, 16>
+  let cl: Int64 = if v < 0i64 then 0i64 else v end
+  let d0: Utf8<1, 1> = digit_char((cl / 1000i64) % 10i64)
+  let d1: Utf8<1, 1> = digit_char((cl / 100i64) % 10i64)
+  let d2: Utf8<1, 1> = digit_char((cl / 10i64) % 10i64)
+  let d3: Utf8<1, 1> = digit_char(cl % 10i64)
+  cat16(cat8(d0, d1), cat8(d2, d3))
+end
+
+pure fn div_floor(a: Int64, b: Int64) -> Int64
+  let q: Int64 = a / b
+  let r: Int64 = a % b
+  if r != 0i64 && ((r < 0i64) != (b < 0i64)) then q - 1i64 else q end
+end
+
+pure fn repro_format_utc(unix_sec: Int64) -> Utf8<0, 128>
+  let days: Int64 = div_floor(unix_sec, 86400i64)
+  let rem_sec: Int64 = unix_sec - days * 86400i64
+  let hr: Int64 = rem_sec / 3600i64
+  let mn: Int64 = (rem_sec % 3600i64) / 60i64
+  let sc: Int64 = rem_sec % 60i64
+  let z: Int64 = days + 719468i64
+  let era: Int64 = if z >= 0i64 then z / 146097i64 else (z - 146096i64) / 146097i64 end
+  let doe: Int64 = z - era * 146097i64
+  let yoe: Int64 = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+  let y0: Int64 = yoe + era * 400i64
+  let doy: Int64 = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+  let mp: Int64 = (5i64 * doy + 2i64) / 153i64
+  let dy: Int64 = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+  let mo: Int64 = if mp < 10i64 then mp + 3i64 else mp - 9i64 end
+  let yr: Int64 = y0 + (if mo <= 2i64 then 1i64 else 0i64 end)
+  let date_s: Utf8<0, 128> = cat128(cat128(format_4digits(yr), "-"), cat128(format_2digits(mo), cat128("-", format_2digits(dy))))
+  let time_s: Utf8<0, 128> = cat128(cat128("T", format_2digits(hr)), cat128(":", cat128(format_2digits(mn), cat128(":", format_2digits(sc)))))
+  cat128(cat128(date_s, time_s), "Z")
+end
+
+export pure fn repro_parse_rfc3339(raw_in: Utf8<0, 128>) -> TimestampParseF5
+  let raw: Utf8<0, 128> = raw_in.trim()
+  let n: UInt64 = raw.byte_len()
+  if n < 20u64 || n > 64u64 then
+    TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+  else
+    let b4: UInt8 = raw.byte_at(4u64).unwrap_or(0u8)
+    let b7: UInt8 = raw.byte_at(7u64).unwrap_or(0u8)
+    let b10: UInt8 = raw.byte_at(10u64).unwrap_or(0u8)
+    let b13: UInt8 = raw.byte_at(13u64).unwrap_or(0u8)
+    let b16: UInt8 = raw.byte_at(16u64).unwrap_or(0u8)
+    if b4 != 45u8 || b7 != 45u8 || b10 != 84u8 || b13 != 58u8 || b16 != 58u8 then
+      TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+    else
+      let yr: Int64 = parse_four_digits(raw, 0u64)
+      let mo: Int64 = parse_two_digits(raw, 5u64)
+      let dy: Int64 = parse_two_digits(raw, 8u64)
+      let hr: Int64 = parse_two_digits(raw, 11u64)
+      let mn: Int64 = parse_two_digits(raw, 14u64)
+      let sc: Int64 = parse_two_digits(raw, 17u64)
+      if yr < 0i64 || mo < 1i64 || mo > 12i64 || dy < 1i64 || dy > days_in_month(yr, mo) || hr < 0i64 || hr > 23i64 || mn < 0i64 || mn > 59i64 || sc < 0i64 || sc > 59i64 then
+        TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+      else
+        let frac: (Bool, UInt64, Int64) = if raw.byte_at(19u64).unwrap_or(0u8) != 46u8 then
+          (true, 19u64, 0i64)
+        else
+          repeat max_iters 12 with p: UInt64 = 20u64, digits: UInt64 = 0u64, acc: Int64 = 0i64
+            if p >= n then break (false, p, 0i64) end
+            let fb: UInt8 = raw.byte_at(p).unwrap_or(0u8)
+            if !is_digit(fb) then
+              if digits == 0u64 then break (false, p, 0i64) end
+              break (true, p, scale_frac_nsec(digits, acc))
+            end
+            if digits >= 9u64 then break (false, p, 0i64) end
+            continue(p + 1u64, digits + 1u64, acc * 10i64 + ((fb - 48u8) as Int64))
+          end
+        end
+        if !frac.0 then
+          TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+        else
+          let tz_pos: UInt64 = frac.1
+          let b_tz: UInt8 = raw.byte_at(tz_pos).unwrap_or(0u8)
+          let tz_res: (Bool, Int64) = if b_tz == 90u8 then
+            if tz_pos + 1u64 == n then (true, 0i64) else (false, 0i64) end
+          else
+            if (b_tz == 43u8 || b_tz == 45u8) && (tz_pos + 6u64 == n) && raw.byte_at(tz_pos + 3u64).unwrap_or(0u8) == 58u8 then
+              let oh: Int64 = parse_two_digits(raw, tz_pos + 1u64)
+              let om: Int64 = parse_two_digits(raw, tz_pos + 4u64)
+              if oh < 0i64 || oh > 23i64 || om < 0i64 || om > 59i64 then
+                (false, 0i64)
+              else
+                let mag: Int64 = oh * 3600i64 + om * 60i64
+                if b_tz == 45u8 then (true, -mag) else (true, mag) end
+              end
+            else
+              (false, 0i64)
+            end
+          end
+          if !tz_res.0 then
+            TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+          else
+            let days: Int64 = days_from_civil(yr, mo, dy)
+            let unix_sec: Int64 = days * 86400i64 + hr * 3600i64 + mn * 60i64 + sc - tz_res.1
+            TimestampParseF5 { ok: true, unix_sec: unix_sec, nsec: frac.2, canonical_utc: repro_format_utc(unix_sec) }
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn repro_compare_instants(a_sec: Int64, a_nsec: Int64, b_sec: Int64, b_nsec: Int64) -> Int8
+  if a_sec < b_sec then
+    -1i8
+  else
+    if a_sec > b_sec then
+      1i8
+    else
+      if a_nsec < b_nsec then
+        -1i8
+      else
+        if a_nsec > b_nsec then 1i8 else 0i8 end
+      end
+    end
+  end
+end
+
+pure fn repro_is_expired(expires_at_utc: Utf8<0, 128>, has_now: Bool, now_sec: Int64, now_nsec: Int64) -> Bool
+  if str_eq(expires_at_utc.trim(), "") || !has_now then
+    false
+  else
+    let p: TimestampParseF5 = repro_parse_rfc3339(expires_at_utc)
+    if !p.ok then
+      false
+    else
+      repro_compare_instants(now_sec, now_nsec, p.unix_sec, p.nsec) >= 0i8
+    end
+  end
+end
+
+pure fn repro_truncate_runes(s: Utf8<0, 16384>, max_runes: Int64) -> Utf8<0, 16384>
+  if max_runes <= 0i64 then
+    s
+  else
+    let mr: UInt64 = (max_runes as UInt64)
+    if s.scalar_len() <= mr then
+      s
+    else
+      let r: Result<Utf8<0, 16384>, Unit> = s.scalar_slice(0u64, mr)
+      let sl: Utf8<0, 16384> = match r Ok(v) -> v Err(_) -> s end
+      cat16k(sl, "…")
+    end
+  end
+end
+
+export pure fn repro_search_index_append_tokens(
+  acc_in: Utf8<0, 16384>,
+  tokens: Seq<Utf8<0, 1024>, 0, 64>
+) -> Utf8<0, 16384>
+  let tn: UInt64 = tokens.len()
+  repeat max_iters 65 with idx: UInt64 = 0u64, acc: Utf8<0, 16384> = acc_in
+    if idx >= tn || acc.scalar_len() >= 4097u64 then break acc end
+    let tok: Utf8<0, 1024> = tokens.get(idx).unwrap_or("")
+    if str_eq(tok, "") then
+      continue(idx + 1u64, acc)
+    else
+      continue(idx + 1u64, cat16k(acc, tok))
+    end
+  end
+end
+
+export pure fn repro_search_index_finalize(acc: Utf8<0, 16384>) -> Utf8<0, 16384>
+  repro_truncate_runes(acc, 4096i64)
+end
+
+export pure fn repro_plan_merge_missing(in: MergeMetaInF5) -> MergePlanF5
+  let d_sig: Int64 = if in.combined_signers_len > in.dst_distinct_signers then
+    in.combined_signers_len
+  else
+    if in.dst_distinct_signers == 0i64 then in.src_distinct_signers else in.dst_distinct_signers end
+  end
+  let take_meth: Bool = str_eq(in.dst_method, "") || (str_eq(in.dst_method, "byte") && !str_eq(in.src_method, "") && !str_eq(in.src_method, "byte"))
+  MergePlanF5 {
+    take_art_name: !in.dst_has_art_name && in.src_has_art_name,
+    take_art_sha: !in.dst_has_art_sha && in.src_has_art_sha,
+    take_sec_sha: !in.dst_has_sec_sha && in.src_has_sec_sha && !in.src_sec_eq_dst_art,
+    take_src_rev: !in.dst_has_src_rev && in.src_has_src_rev,
+    take_recipe: !in.dst_has_recipe && in.src_has_recipe,
+    take_method: take_meth,
+    take_pol_sha: !in.dst_has_pol_sha && in.src_has_pol_sha,
+    quorum_k: if in.dst_quorum_k == 0i64 then in.src_quorum_k else in.dst_quorum_k end,
+    quorum_n: if in.dst_quorum_n == 0i64 then in.src_quorum_n else in.dst_quorum_n end,
+    valid_count: if in.dst_valid_count == 0i64 then in.src_valid_count else in.dst_valid_count end,
+    agreeing_count: if in.dst_agreeing_count == 0i64 then in.src_agreeing_count else in.dst_agreeing_count end,
+    distinct_ops: if in.dst_distinct_ops == 0i64 then in.src_distinct_ops else in.dst_distinct_ops end,
+    distinct_hosts: if in.dst_distinct_hosts == 0i64 then in.src_distinct_hosts else in.dst_distinct_hosts end,
+    min_ops: if in.dst_min_ops == 0i64 then in.src_min_ops else in.dst_min_ops end,
+    min_hosts: if in.dst_min_hosts == 0i64 then in.src_min_hosts else in.dst_min_hosts end,
+    distinct_signers: d_sig,
+    take_ts: !in.dst_has_ts && in.src_has_ts,
+    take_exp: !in.dst_has_exp && in.src_has_exp,
+    take_env_dig: !in.dst_has_env_dig && in.src_has_env_dig,
+    take_env_sum: in.dst_env_sum_replaceable && in.src_has_env_sum,
+    take_summary: !in.dst_has_summary && in.src_has_summary
+  }
+end
+
+export pure fn repro_finalize_verdict_and_indep(
+  raw_verdict: Utf8<0, 64>,
+  expires_at_utc: Utf8<0, 128>,
+  has_now: Bool,
+  now_sec: Int64,
+  now_nsec: Int64,
+  reason_codes: Seq<Utf8<0, 256>, 0, 128>,
+  quorum_k: Int64,
+  min_ops: Int64,
+  min_hosts: Int64,
+  dist_ops: Int64,
+  dist_hosts: Int64,
+  dist_signers_in: Int64,
+  valid_count: Int64,
+  signers_len: Int64
+) -> FinalizeOutF5
+  let v0: Utf8<0, 64> = if repro_is_valid_verdict(raw_verdict) then raw_verdict else "unverifiable" end
+  let exp_hit: Bool = !str_eq(v0, "revoked") && repro_is_expired(expires_at_utc, has_now, now_sec, now_nsec)
+  let v1: Utf8<0, 64> = if exp_hit then "expired" else v0 end
+  let r0: Seq<Utf8<0, 256>, 0, 128> = if exp_hit then
+    repro_merge_strings(reason_codes, ["expired"])
+  else
+    reason_codes
+  end
+  let d_sig: Int64 = if signers_len > dist_signers_in then signers_len else dist_signers_in end
+  let indep: Utf8<0, 64> = repro_compute_independence(
+    r0, quorum_k, min_ops, min_hosts, dist_ops, dist_hosts, d_sig, v1, valid_count, signers_len
+  )
+  FinalizeOutF5 { verdict: v1, expired_hit: exp_hit, distinct_signers: d_sig, independence_status: indep }
+end
+
+pure fn effective_run_time(r: ReproRecordF5) -> TimestampParseF5
+  let p1: TimestampParseF5 = if !str_eq(r.timestamp_utc.trim(), "") then
+    repro_parse_rfc3339(r.timestamp_utc)
+  else
+    TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+  end
+  if p1.ok then
+    p1
+  else
+    if !str_eq(r.ingested_at.trim(), "") then
+      repro_parse_rfc3339(r.ingested_at)
+    else
+      TimestampParseF5 { ok: false, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+    end
+  end
+end
+
+export pure fn repro_run_sort_key(r: ReproRecordF5) -> ReproRunSortKeyF5
+  let t: TimestampParseF5 = effective_run_time(r)
+  ReproRunSortKeyF5 { has_time: t.ok, unix_sec: t.unix_sec, nsec: t.nsec, input_index: r.input_index, source: r.source }
+end
+
+export pure fn repro_hist_group_key(r: ReproRecordF5) -> HistGroupKeyF5
+  let art0: Utf8<0, 512> = r.artifact_name.trim()
+  let art: Utf8<0, 512> = if str_eq(art0, "") then
+    repro_display_target(r.artifact_name, r.capsule_id, r.source_revision, r.project)
+  else
+    art0
+  end
+  let rev: Utf8<0, 256> = r.source_revision.trim()
+  let art_norm: Utf8<0, 512> = ascii_lower_512(art)
+  let rev_norm: Utf8<0, 256> = to_256(ascii_lower_512(rev))
+  let kid: Utf8<0, 1024> = cat1024(cat1024(art_norm, "\x00"), rev_norm)
+  HistGroupKeyF5 { key_id: kid, art_lower: art_norm, rev_lower: rev_norm, artifact_name: art, source_revision: rev }
+end
+
+pure fn app_chg8(xs: Seq<Utf8<0, 1024>, 0, 8>, msg: Utf8<0, 1024>) -> Seq<Utf8<0, 1024>, 0, 8>
+  let r: Result<Seq<Utf8<0, 1024>, 0, 8>, Unit> = xs.append(msg)
+  match r Ok(v) -> v Err(_) -> xs end
+end
+
+export pure fn repro_hist_step_next(acc: HistAccumF5, prev: ReproRecordF5, curr0: ReproRecordF5, full_env_summary_diff: Bool) -> HistStepOutF5
+  let trans: Utf8<0, 64> = repro_classify_transition(prev.verdict, curr0.verdict)
+  let c1: Seq<Utf8<0, 1024>, 0, 8> = if str_eq(trans, "regressed") then
+    app_chg8([; cap 8], cat1024(cat1024("State regressed: ", prev.verdict), cat1024(" -> ", curr0.verdict)))
+  else
+    if str_eq(trans, "improved") then
+      app_chg8([; cap 8], cat1024(cat1024("State improved: ", prev.verdict), cat1024(" -> ", curr0.verdict)))
+    else
+      [; cap 8]
+    end
+  end
+  let n_reg: Int64 = if str_eq(trans, "regressed") then acc.reg_cnt + 1i64 else acc.reg_cnt end
+  let d_flip: Bool = !str_eq(prev.artifact_sha256, "") && !str_eq(curr0.artifact_sha256, "") && !str_eq(prev.artifact_sha256, curr0.artifact_sha256)
+  let c2: Seq<Utf8<0, 1024>, 0, 8> = if d_flip then
+    app_chg8(c1, cat1024(cat1024("Digest flipped: ", repro_short_hex(prev.artifact_sha256, 12i64)), cat1024(" -> ", repro_short_hex(curr0.artifact_sha256, 12i64))))
+  else
+    c1
+  end
+  let n_flip: Int64 = if d_flip then acc.flip_cnt + 1i64 else acc.flip_cnt end
+  let meth_diff: Bool = !str_eq(prev.method, "") && !str_eq(curr0.method, "") && !str_eq(prev.method, curr0.method)
+  let pol_diff: Bool = !str_eq(prev.method_policy_sha256, "") && !str_eq(curr0.method_policy_sha256, "") && !str_eq(prev.method_policy_sha256, curr0.method_policy_sha256)
+  let m_chg: Bool = meth_diff || pol_diff
+  let c3: Seq<Utf8<0, 1024>, 0, 8> = if meth_diff then
+    app_chg8(c2, cat1024(cat1024("Method changed: ", prev.method), cat1024(" -> ", curr0.method)))
+  else
+    if pol_diff then
+      app_chg8(c2, cat1024(cat1024("Method policy digest changed: ", repro_short_hex(prev.method_policy_sha256, 12i64)), cat1024(" -> ", repro_short_hex(curr0.method_policy_sha256, 12i64))))
+    else
+      c2
+    end
+  end
+  let ed_diff: Bool = !str_eq(prev.environment_digest, "") && !str_eq(curr0.environment_digest, "") && !str_eq(prev.environment_digest, curr0.environment_digest)
+  let es_diff: Bool = full_env_summary_diff || (!str_eq(prev.environment_summary, "") && !str_eq(curr0.environment_summary, "") && !str_eq(prev.environment_summary, curr0.environment_summary))
+  let e_chg: Bool = ed_diff || es_diff
+  let next_acc: HistAccumF5 = HistAccumF5 {
+    reg_cnt: n_reg,
+    flip_cnt: n_flip,
+    has_flip: acc.has_flip || d_flip,
+    has_meth: acc.has_meth || m_chg,
+    has_env: acc.has_env || e_chg
+  }
+  HistStepOutF5 { acc: next_acc, verdict_transition: trans, digest_flipped: d_flip, method_changed: m_chg, env_changed: e_chg, changes: c3 }
+end
+
+export pure fn repro_hist_finalize(
+  art: Utf8<0, 512>,
+  rev: Utf8<0, 256>,
+  run_count: Int64,
+  acc: HistAccumF5,
+  has_prev: Bool,
+  prev_last: ReproRecordF5,
+  latest: ReproRecordF5
+) -> HistSummaryF5
+  let trans_out: Utf8<0, 64> = if run_count == 1i64 then "new" else latest.verdict_transition end
+  HistSummaryF5 {
+    artifact_name: art,
+    source_revision: rev,
+    latest_verdict: latest.verdict,
+    previous_verdict: if has_prev then prev_last.verdict else "" end,
+    transition: trans_out,
+    run_count: run_count,
+    latest_sha256: latest.artifact_sha256,
+    previous_sha256: if has_prev then prev_last.artifact_sha256 else "" end,
+    digest_flip: acc.has_flip,
+    digest_flip_count: acc.flip_cnt,
+    state_regression: has_prev && str_eq(trans_out, "regressed"),
+    regression_count: acc.reg_cnt,
+    method_changed: acc.has_meth,
+    latest_method: latest.method,
+    previous_method: if has_prev then prev_last.method else "" end,
+    environment_changed: acc.has_env,
+    latest_environment: repro_first_non_empty_1024(latest.environment_summary, repro_short_hex(latest.environment_digest, 12i64)),
+    previous_environment: if has_prev then repro_first_non_empty_1024(prev_last.environment_summary, repro_short_hex(prev_last.environment_digest, 12i64)) else "" end
+  }
+end
+
+pure fn cat2048(a: Utf8<0, 2048>, b: Utf8<0, 2048>) -> Utf8<0, 2048>
+  let r: Result<Utf8<0, 2048>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn app_pair64(xs: Seq<Utf8<0, 2048>, 0, 64>, item: Utf8<0, 2048>) -> Seq<Utf8<0, 2048>, 0, 64>
+  let r: Result<Seq<Utf8<0, 2048>, 0, 64>, Unit> = xs.append(item)
+  match r Ok(v) -> v Err(_) -> xs end
+end
+
+export pure fn repro_format_env_claims_batch(claims: Seq<KVEntryF5, 0, 64>) -> Seq<Utf8<0, 2048>, 0, 64>
+  fold claims init [; cap 64] max_steps 65 |acc, c, _idx|
+    let k: Utf8<0, 512> = c.key.trim()
+    let v: Utf8<0, 1024> = c.value.trim()
+    if str_eq(k, "") || str_eq(v, "") then
+      fold_continue(acc)
+    else
+      fold_continue(app_pair64(acc, cat2048(cat2048(k, "="), v)))
+    end
+  end
+end
+
+export pure fn repro_validate_capsule_rel_path(p: Utf8<0, 512>) -> PathCheckF5
+  let n: UInt64 = p.byte_len()
+  if n == 0u64 then
+    PathCheckF5 { ok: false, error_msg: "empty path" }
+  else
+    if p.starts_with("/") || p.ends_with("/") then
+      PathCheckF5 { ok: false, error_msg: "absolute or directory path not allowed" }
+    else
+      let bad_chr: Bool = repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= n then break false end
+        let b: UInt8 = p.byte_at(i).unwrap_or(0u8)
+        if b == 92u8 || b == 0u8 then break true end
+        continue(i + 1u64)
+      end
+      if bad_chr then
+        PathCheckF5 { ok: false, error_msg: "backslash or NUL byte not allowed" }
+      else
+        let segs: Seq<Utf8<0, 512>, 0, 513> = p.split("/")
+        let bad_seg: Bool = fold segs init false max_steps 514 |acc, seg, _idx|
+          if str_eq(seg, "") || str_eq(seg, ".") || str_eq(seg, "..") then
+            fold_break(true)
+          else
+            fold_continue(acc)
+          end
+        end
+        if bad_seg then
+          PathCheckF5 { ok: false, error_msg: "path traversal segment not allowed" }
+        else
+          PathCheckF5 { ok: true, error_msg: "" }
+        end
+      end
+    end
+  end
+end
+
+pure fn cat256(a: Utf8<0, 256>, b: Utf8<0, 256>) -> Utf8<0, 256>
+  let r: Result<Utf8<0, 256>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn validate_entry_token(e: CapsuleEntryCheckIn) -> (Bool, Utf8<0, 512>, Utf8<0, 256>)
+  if e.redacted then
+    (true, "", "redacted")
+  else
+    if e.encrypted then
+      let want_ep: Utf8<0, 512> = cat512(e.path, ".farix")
+      if !str_eq(e.encrypted_path, want_ep) then
+        (false, cat512("invalid encrypted_path for ", e.path), "")
+      else
+        if !repro_is_lower_hex64(e.encrypted_sha256) then
+          (false, cat512("invalid encrypted_sha256 for ", e.path), "")
+        else
+          (true, "", cat256("encrypted:", e.encrypted_sha256))
+        end
+      end
+    else
+      (true, "", "present")
+    end
+  end
+end
+
+export pure fn repro_validate_capsule_header(
+  schema: Utf8<0, 128>,
+  capsule_id: Utf8<0, 256>,
+  tree_sha256: Utf8<0, 128>,
+  raw_verdict: Utf8<0, 64>,
+  disclosure_mode: Utf8<0, 64>
+) -> CapsuleHeaderOutF5
+  if !str_eq(schema, "speculum/capsule/v1") then
+    CapsuleHeaderOutF5 { ok: false, error_msg: cat512("invalid manifest schema: ", schema), normalized_verdict: "" }
+  else
+    if str_eq(capsule_id.trim(), "") then
+      CapsuleHeaderOutF5 { ok: false, error_msg: "manifest missing capsule_id", normalized_verdict: "" }
+    else
+      if !repro_is_lower_hex64(tree_sha256) then
+        CapsuleHeaderOutF5 { ok: false, error_msg: cat512("manifest has invalid tree_sha256: ", tree_sha256), normalized_verdict: "" }
+      else
+        let verdict: Utf8<0, 64> = repro_normalize_verdict(raw_verdict)
+        if str_eq(verdict, "") then
+          CapsuleHeaderOutF5 { ok: false, error_msg: cat512("manifest has invalid verdict: ", raw_verdict), normalized_verdict: "" }
+        else
+          if !str_eq(disclosure_mode, "full") && !str_eq(disclosure_mode, "redacted") && !str_eq(disclosure_mode, "encrypted") then
+            CapsuleHeaderOutF5 { ok: false, error_msg: cat512("manifest has invalid disclosure_mode: ", disclosure_mode), normalized_verdict: "" }
+          else
+            CapsuleHeaderOutF5 { ok: true, error_msg: "", normalized_verdict: verdict }
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn fail_entry_step(msg: Utf8<0, 512>) -> CapsuleEntryStepOutF5
+  CapsuleEntryStepOutF5 { ok: false, error_msg: msg, tree_line: "", is_artifact: false, artifact_name: "", artifact_sha256: "", is_redacted: false, is_encrypted: false }
+end
+
+export pure fn repro_validate_capsule_entry_step(
+  e: CapsuleEntryCheckIn,
+  has_prev: Bool,
+  prev_path: Utf8<0, 512>,
+  disclosure_mode: Utf8<0, 64>
+) -> CapsuleEntryStepOutF5
+  let pchk: PathCheckF5 = repro_validate_capsule_rel_path(e.path)
+  if !pchk.ok then
+    fail_entry_step(cat512(cat512("invalid manifest entry path ", e.path), cat512(": ", pchk.error_msg)))
+  else
+    if str_eq(e.path, "manifest.json") || str_eq(e.path, "seal.faris") then
+      fail_entry_step(cat512("manifest entries must not include ", e.path))
+    else
+      if has_prev && str_eq(e.path, prev_path) then
+        fail_entry_step(cat512("duplicate manifest entry ", e.path))
+      else
+        if e.redacted && e.encrypted then
+          fail_entry_step(cat512("manifest entry cannot be both redacted and encrypted: ", e.path))
+        else
+          if str_eq(disclosure_mode, "full") && (e.redacted || e.encrypted) then
+            fail_entry_step("full disclosure capsule must not contain redacted or encrypted entries")
+          else
+            if !repro_is_lower_hex64(e.sha256) then
+              fail_entry_step(cat512("manifest entry has invalid sha256: ", e.path))
+            else
+              if e.size < 0i64 then
+                fail_entry_step(cat512("manifest entry has negative size: ", e.path))
+              else
+                let tok_res: (Bool, Utf8<0, 512>, Utf8<0, 256>) = validate_entry_token(e)
+                if !tok_res.0 then
+                  fail_entry_step(tok_res.1)
+                else
+                  let tline: Utf8<0, 1024> = cat1024(cat1024(e.path, ":"), cat1024(e.sha256, cat1024(":", cat1024(i64_to_str(e.size), cat1024(":", tok_res.2)))))
+                  let is_art: Bool = e.path.starts_with("artifacts/")
+                  let art_name: Utf8<0, 512> = if is_art then slice_u8_512(e.path, 10u64, e.path.byte_len()) else "" end
+                  let art_sha: Utf8<0, 128> = if is_art then e.sha256 else "" end
+                  CapsuleEntryStepOutF5 {
+                    ok: true, error_msg: "", tree_line: tline, is_artifact: is_art,
+                    artifact_name: art_name, artifact_sha256: art_sha,
+                    is_redacted: e.redacted, is_encrypted: e.encrypted
+                  }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn repro_build_capsule_summary(capsule_id: Utf8<0, 256>, verdict: Utf8<0, 64>, disclosure_mode: Utf8<0, 64>) -> Utf8<0, 512>
+  cat512(cat512("Speculum capsule ", capsule_id), cat512(" (", cat512(verdict, cat512(" · ", cat512(disclosure_mode, " disclosure)")))))
+end
+
+export pure fn repro_check_faris_framing(in: FarisFramingInF5) -> PathCheckF5
+  if in.raw_len < 121i64 then
+    PathCheckF5 { ok: false, error_msg: "faris file truncated" }
+  else
+    if !in.magic_ok then
+      PathCheckF5 { ok: false, error_msg: "invalid FARIS magic" }
+    else
+      if !in.footer_ok then
+        PathCheckF5 { ok: false, error_msg: "faris footer SHA-256 mismatch" }
+      else
+        if in.flags != 0i64 && in.flags != 1i64 then
+          PathCheckF5 { ok: false, error_msg: "unsupported faris flags" }
+        else
+          if in.reserved != 0i64 then
+            PathCheckF5 { ok: false, error_msg: "non-zero faris reserved field" }
+          else
+            if in.header_len <= 0i64 || in.header_len > in.max_header_bytes then
+              PathCheckF5 { ok: false, error_msg: "invalid faris header length" }
+            else
+              if 16i64 + in.header_len + 8i64 + 64i64 + 32i64 > in.raw_len then
+                PathCheckF5 { ok: false, error_msg: "faris header exceeds file bounds" }
+              else
+                if in.flags == 1i64 && in.payload_len != 0i64 then
+                  PathCheckF5 { ok: false, error_msg: "detached faris file must have payload_len == 0" }
+                else
+                  if in.payload_len < 0i64 || in.payload_len > in.max_entry_bytes then
+                    PathCheckF5 { ok: false, error_msg: "faris payload length exceeds limit" }
+                  else
+                    if 16i64 + in.header_len + 8i64 + in.payload_len + 64i64 + 32i64 != in.raw_len then
+                      PathCheckF5 { ok: false, error_msg: "faris payload length does not match exact file EOF" }
+                    else
+                      PathCheckF5 { ok: true, error_msg: "" }
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn valid_faris_content_kind(k: Utf8<0, 64>) -> Bool
+  str_eq(k, "fari") || str_eq(k, "farib") || str_eq(k, "raw") || str_eq(k, "speculum-capsule") || str_eq(k, "attestation")
+end
+
+pure fn valid_faris_retention_mode(m: Utf8<0, 64>) -> Bool
+  str_eq(m, "ephemeral") || str_eq(m, "standard") || str_eq(m, "archival") || str_eq(m, "pinned")
+end
+
+export pure fn repro_check_faris_header_meta(in: FarisHeaderMetaInF5) -> PathCheckF5
+  if !str_eq(in.schema, "fari/file/signed/v1") then
+    PathCheckF5 { ok: false, error_msg: "invalid faris header schema" }
+  else
+    if !valid_faris_content_kind(in.content_kind) then
+      PathCheckF5 { ok: false, error_msg: "invalid faris content_kind" }
+    else
+      if !in.signer_pub_ok then
+        PathCheckF5 { ok: false, error_msg: "invalid faris signer_public" }
+      else
+        if !in.signer_id_ok then
+          PathCheckF5 { ok: false, error_msg: "faris signer_id does not match signer_public" }
+        else
+          if !in.signer_ed_ok then
+            PathCheckF5 { ok: false, error_msg: "faris signer_ed25519_sha256 does not match signer_public" }
+          else
+            if !repro_is_lower_hex64(in.content_sha) then
+              PathCheckF5 { ok: false, error_msg: "invalid faris content_sha256" }
+            else
+              if !in.content_sha_ok then
+                PathCheckF5 { ok: false, error_msg: "faris content_sha256 does not match manifest.json" }
+              else
+                if in.content_size != in.manifest_size then
+                  PathCheckF5 { ok: false, error_msg: "faris content_size does not match manifest.json" }
+                else
+                  if in.is_embedded && !in.payload_eq then
+                    PathCheckF5 { ok: false, error_msg: "embedded faris payload does not match manifest.json" }
+                  else
+                    let ct: TimestampParseF5 = repro_parse_rfc3339(in.created_at_utc)
+                    if !ct.ok then
+                      PathCheckF5 { ok: false, error_msg: "faris header has invalid created_at_utc" }
+                    else
+                      let exp_ok: Bool = if str_eq(in.expires_at_utc, "") then
+                        true
+                      else
+                        let et: TimestampParseF5 = repro_parse_rfc3339(in.expires_at_utc)
+                        et.ok && repro_compare_instants(et.unix_sec, et.nsec, ct.unix_sec, ct.nsec) > 0i8
+                      end
+                      if !exp_ok then
+                        PathCheckF5 { ok: false, error_msg: "faris header has invalid expires_at_utc" }
+                      else
+                        if !in.has_retention then
+                          PathCheckF5 { ok: true, error_msg: "" }
+                        else
+                          if !valid_faris_retention_mode(in.ret_mode) then
+                            PathCheckF5 { ok: false, error_msg: "invalid faris retention mode" }
+                          else
+                            let min_p: TimestampParseF5 = if str_eq(in.ret_min_utc, "") then
+                              TimestampParseF5 { ok: true, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+                            else
+                              repro_parse_rfc3339(in.ret_min_utc)
+                            end
+                            if !min_p.ok then
+                              PathCheckF5 { ok: false, error_msg: "invalid retention min_retain_until_utc" }
+                            else
+                              let max_p: TimestampParseF5 = if str_eq(in.ret_max_utc, "") then
+                                TimestampParseF5 { ok: true, unix_sec: 0i64, nsec: 0i64, canonical_utc: "" }
+                              else
+                                repro_parse_rfc3339(in.ret_max_utc)
+                              end
+                              if !max_p.ok || (!str_eq(in.ret_max_utc, "") && repro_compare_instants(max_p.unix_sec, max_p.nsec, ct.unix_sec, ct.nsec) < 0i8) then
+                                PathCheckF5 { ok: false, error_msg: "invalid retention max_retain_until_utc" }
+                              else
+                                if !str_eq(in.ret_min_utc, "") && !str_eq(in.ret_max_utc, "") && repro_compare_instants(min_p.unix_sec, min_p.nsec, max_p.unix_sec, max_p.nsec) > 0i8 then
+                                  PathCheckF5 { ok: false, error_msg: "retention min_retain_until_utc exceeds max_retain_until_utc" }
+                                else
+                                  PathCheckF5 { ok: true, error_msg: "" }
+                                end
+                              end
+                            end
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn repro_spec_prop_quorum(k: Int64) -> Bool
+  if k <= 0i64 then
+    str_eq(repro_quorum_badge(k, 3i64, 0i64, 0i64), "")
+  else
+    !str_eq(repro_quorum_badge(k, 3i64, 1i64, 1i64), "")
+  end
+end
+
+export pure fn repro_spec_prop_health(s: Utf8<0, 64>) -> Bool
+  repro_is_valid_verdict(s) == (repro_health_rank(s) > 0i64)
+end
+
+export pure fn repro_spec_check_all() -> Bool
+  let v1: Bool = repro_is_valid_verdict("reproduced") && !repro_is_valid_verdict("unknown")
+  let t1: Bool = str_eq(repro_classify_transition("reproduced", "stale"), "regressed") && str_eq(repro_classify_transition("stale", "reproduced"), "improved")
+  let b1: Bool = str_eq(repro_independence_badge("independent", 2i64, 2i64, 2i64), "Independent (2 ops · 2 hosts)")
+  let b2: Bool = str_eq(repro_disclosure_badge("encrypted", 1i64, 2i64), "Disclosure: Encrypted (2 .farix · 1 redacted)")
+  let p1: Bool = !repro_validate_capsule_rel_path("../etc/passwd").ok && repro_validate_capsule_rel_path("artifacts/bin").ok
+  let ts1: Bool = repro_parse_rfc3339("2026-12-23T18:00:00Z").ok && repro_is_expired("2026-12-23T17:00:00Z", true, 1798048800i64, 0i64)
+  let tr1: Bool = repro_truncate_runes("αβγδε", 3i64).scalar_len() == 4u64
+  let fr1: Bool = repro_check_faris_framing(FarisFramingInF5 { raw_len: 150i64, magic_ok: true, footer_ok: true, flags: 0i64, reserved: 0i64, header_len: 20i64, max_header_bytes: 1024i64, payload_len: 10i64, max_entry_bytes: 1024i64 }).ok && !repro_check_faris_framing(FarisFramingInF5 { raw_len: 100i64, magic_ok: true, footer_ok: true, flags: 0i64, reserved: 0i64, header_len: 20i64, max_header_bytes: 1024i64, payload_len: 10i64, max_entry_bytes: 1024i64 }).ok
+  v1 && t1 && b1 && b2 && p1 && ts1 && tr1 && fr1
+end

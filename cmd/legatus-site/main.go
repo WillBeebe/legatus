@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/WillBeebe/legatus/internal/faricli"
 	"github.com/WillBeebe/legatus/internal/sitepolicy"
 )
 
@@ -36,18 +38,37 @@ func assets() []string {
 	names = append(names, sharedFiles...)
 	for _, page := range pages {
 		for _, name := range perPage {
-			if page == "." {
-				names = append(names, name)
-			} else {
-				names = append(names, page+"/"+name)
+			if p, err := faricli.TryLegatusSiteAssetPath(page, name); err == nil {
+				names = append(names, p)
 			}
 		}
 	}
 	return names
 }
 
-func escapeHTMLNoQuotes(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+func escapeHTMLNoQuotes(s string) (string, error) {
+	if len(s) <= 4096 {
+		return faricli.TryLegatusSiteEscapeHtmlNoQuotes(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for pos := 0; pos < len(s); {
+		end := pos + 4096
+		if end >= len(s) {
+			end = len(s)
+		} else {
+			for end > pos && !utf8.RuneStart(s[end]) {
+				end--
+			}
+		}
+		chunk, err := faricli.TryLegatusSiteEscapeHtmlNoQuotes(s[pos:end])
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(chunk)
+		pos = end
+	}
+	return b.String(), nil
 }
 
 func isWithinRoot(rootAbs, targetAbs string) bool {
@@ -55,7 +76,11 @@ func isWithinRoot(rootAbs, targetAbs string) bool {
 	if err != nil {
 		return false
 	}
-	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	ok, ferr := faricli.TryLegatusSiteIsWithinRel(filepath.ToSlash(rel))
+	if ferr != nil {
+		return false
+	}
+	return ok
 }
 
 func checkPage(root, page string, sync bool, out io.Writer) ([]string, error) {
@@ -83,7 +108,10 @@ func checkPage(root, page string, sync bool, out io.Writer) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	brief := escapeHTMLNoQuotes(string(agentsBytes))
+	brief, err := escapeHTMLNoQuotes(string(agentsBytes))
+	if err != nil {
+		return nil, fmt.Errorf("%s: escape agents.md: %w", label, err)
+	}
 
 	var problems []string
 
@@ -150,10 +178,7 @@ func checkPage(root, page string, sync bool, out io.Writer) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("%s: og:url differs from the canonical link", label))
 		}
 
-		expectedURL := catenaBaseURL
-		if page != "." {
-			expectedURL = catenaBaseURL + page + "/"
-		}
+		expectedURL, _ := faricli.TryLegatusSiteExpectedCanonUrl(catenaBaseURL, page)
 		routeOK = url == expectedURL
 		if !routeOK {
 			problems = append(problems, fmt.Sprintf("%s: expected the public Catena route", label))

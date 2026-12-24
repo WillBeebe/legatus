@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/WillBeebe/legatus/internal/fariingest"
 )
 
 // DemoResult describes the structured evidence emitted by legatus demo.
@@ -157,26 +159,18 @@ func RunDemo() (Report, error) {
 		return Report{}, fmt.Errorf("marshal demo result: %w", err)
 	}
 
-	status := StatusOK
-	summary := fmt.Sprintf(
-		"Rendered offline operator dashboard (%d bytes) from %d synthetic inputs (%d valid across %d projects, %d duplicate, %d invalid) with HTML escaping verified.",
-		len(htmlBytes),
-		data.Counts.TotalInputs,
-		data.Counts.Valid,
-		data.Counts.UniqueProjects,
-		data.Counts.Duplicates,
-		data.Counts.Invalid,
+	ds, derr := fariingest.TryIngestDemoVerdictSummary(
+		escapingOK, int64(len(htmlBytes)), int64(data.Counts.TotalInputs), int64(data.Counts.Valid),
+		int64(data.Counts.UniqueProjects), int64(data.Counts.Duplicates), int64(data.Counts.Invalid),
 	)
-	if !escapingOK {
-		status = StatusError
-		summary = "Offline demo failed HTML escaping self-check on untrusted synthetic content."
+	if derr != nil {
+		return Report{}, fmt.Errorf("demo summary: %w", derr)
 	}
-
 	return Report{
 		Schema:  SchemaVersion,
 		Project: ProjectName,
-		Status:  status,
-		Summary: summary,
+		Status:  Status(ds.F0),
+		Summary: ds.F1,
 		Result:  json.RawMessage(rawResult),
 	}, nil
 }
@@ -184,12 +178,13 @@ func RunDemo() (Report, error) {
 // BuildSelfReport constructs a valid agent-report/v1 report describing a real
 // legatus render or validate run so Legatus outputs can feed into higher-level rollups.
 func BuildSelfReport(mode string, data DashboardData, outputPath string, htmlBytes []byte) (Report, error) {
-	status := StatusOK
-	if data.Counts.Invalid > 0 || data.Counts.ConflictingDuplicates > 0 || data.Counts.Error > 0 {
-		status = StatusAttention
-	}
-	if data.Counts.Displayed == 0 && data.Counts.Invalid > 0 {
-		status = StatusError
+	ss, serr := fariingest.TryIngestSelfReportStatusSummary(
+		fitF5UTF8(mode, 32), int64(data.Counts.TotalInputs), int64(data.Counts.Valid),
+		int64(data.Counts.Displayed), int64(data.Counts.UniqueProjects), int64(data.Counts.Duplicates),
+		int64(data.Counts.ConflictingDuplicates), int64(data.Counts.Error), int64(data.Counts.Invalid),
+	)
+	if serr != nil {
+		return Report{}, serr
 	}
 
 	resultMap := map[string]any{
@@ -228,21 +223,11 @@ func BuildSelfReport(mode string, data DashboardData, outputPath string, htmlByt
 		return Report{}, err
 	}
 
-	summary := fmt.Sprintf(
-		"Processed %d input(s) via %s: %d valid across %d project(s), %d duplicate(s), %d invalid.",
-		data.Counts.TotalInputs,
-		mode,
-		data.Counts.Valid,
-		data.Counts.UniqueProjects,
-		data.Counts.Duplicates,
-		data.Counts.Invalid,
-	)
-
 	return Report{
 		Schema:  SchemaVersion,
 		Project: ProjectName,
-		Status:  status,
-		Summary: summary,
+		Status:  Status(ss.F0),
+		Summary: ss.F1,
 		Result:  json.RawMessage(raw),
 	}, nil
 }

@@ -1,0 +1,1029 @@
+fari 5
+
+export application fariingest
+
+profile
+  name "legatus_fariingest"
+  max_loop_steps 8388608
+  max_alloc_bytes 134217728
+  max_call_depth 32
+  allow_float64 false
+  require_serializable_checkpoints true
+end
+
+export record SurrogateChunkOutF5
+  unpaired: Bool
+  in_str_out: Bool
+  consumed_bytes: Int64
+end
+
+export record JsonFmtOpF5
+  copy_start: Int64
+  copy_end: Int64
+  kind: Int64
+  depth: Int64
+end
+
+export record JsonFmtChunkOutF5
+  ops: Seq<JsonFmtOpF5, 0, 64>
+  consumed_bytes: Int64
+  in_str_out: Bool
+  esc_out: Bool
+  depth_out: Int64
+  failed: Bool
+end
+
+export record DupItemDecisionF5
+  keep: Bool
+  is_skipped: Bool
+  is_exact: Bool
+  is_conflict: Bool
+  mark_anchor_later: Bool
+  duplicate_kind: Utf8<0, 32>
+  duplicate_of_index: Int64
+  duplicate_of_source: Utf8<0, 4096>
+  dedupe_policy: Utf8<0, 32>
+end
+
+export record VerFoldStateF5
+  has_first: Bool
+  first_ok: Bool
+  first_state: Utf8<0, 64>
+  first_pkt: Utf8<0, 128>
+  first_failure_code: Utf8<0, 64>
+  first_detail: Utf8<0, 256>
+  conflict: Bool
+  src_mismatch: Bool
+end
+
+export record CountsF5
+  total_inputs: Int64
+  valid: Int64
+  displayed: Int64
+  ok: Int64
+  attention: Int64
+  err: Int64
+  unique_projects: Int64
+  duplicates: Int64
+  exact_duplicates: Int64
+  conflicting_duplicates: Int64
+  skipped_duplicates: Int64
+  invalid: Int64
+end
+
+export record VerCountsF5
+  current: Int64
+  historical_only: Int64
+  unsigned: Int64
+  invalid: Int64
+  trust_out_of_date: Int64
+end
+
+export record CheckOutcomeF5
+  ok: Bool
+  error_msg: Utf8<0, 256>
+end
+
+export record VerMatchInF5
+  state: Utf8<0, 64>
+  packet_id: Utf8<0, 128>
+  report_sha256: Utf8<0, 128>
+  report_size: Int64
+end
+
+export record VerDecisionF5
+  kind: Utf8<0, 32>
+  matched_idx: Int64
+  failure_code: Utf8<0, 64>
+  detail: Utf8<0, 256>
+end
+
+export record SummaryTextsF5
+  unique_sub: Utf8<0, 128>
+  dup_sub: Utf8<0, 128>
+  dup_text: Utf8<0, 512>
+  dup_omitted: Utf8<0, 128>
+  inv_text: Utf8<0, 512>
+end
+
+export record DiagTextsF5
+  empty_lead: Utf8<0, 256>
+  skipped_heading: Utf8<0, 128>
+  skipped_count_label: Utf8<0, 64>
+  skipped_meta: Utf8<0, 64>
+  invalid_count_label: Utf8<0, 64>
+end
+
+pure fn cat32(a: Utf8<0, 32>, b: Utf8<0, 32>) -> Utf8<0, 32>
+  let r: Result<Utf8<0, 32>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat64(a: Utf8<0, 64>, b: Utf8<0, 64>) -> Utf8<0, 64>
+  let r: Result<Utf8<0, 64>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat128(a: Utf8<0, 128>, b: Utf8<0, 128>) -> Utf8<0, 128>
+  let r: Result<Utf8<0, 128>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat256(a: Utf8<0, 256>, b: Utf8<0, 256>) -> Utf8<0, 256>
+  let r: Result<Utf8<0, 256>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+  let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+  let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat16k(a: Utf8<0, 16384>, b: Utf8<0, 16384>) -> Utf8<0, 16384>
+  let r: Result<Utf8<0, 16384>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat32k(a: Utf8<0, 32768>, b: Utf8<0, 32768>) -> Utf8<0, 32768>
+  let r: Result<Utf8<0, 32768>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn slice_1024(s: Utf8<0, 1024>, start: UInt64, end_i: UInt64) -> Utf8<0, 1024>
+  let r: Result<Utf8<0, 1024>, Unit> = s.byte_slice(start, end_i)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn digit_char(d: Int64) -> Utf8<1, 1>
+  match d
+    0i64 -> "0"
+    1i64 -> "1"
+    2i64 -> "2"
+    3i64 -> "3"
+    4i64 -> "4"
+    5i64 -> "5"
+    6i64 -> "6"
+    7i64 -> "7"
+    8i64 -> "8"
+    _ -> "9"
+  end
+end
+
+pure fn i64_to_str(v: Int64) -> Utf8<0, 32>
+  if v == 0i64 then
+    "0"
+  else
+    if v < 0i64 then
+      let mag: UInt64 = if v == -9223372036854775807i64 - 1i64 then
+        9223372036854775808u64
+      else
+        ((-v) as UInt64)
+      end
+      let body: Utf8<0, 32> = repeat max_iters 24 with cur: UInt64 = mag, acc: Utf8<0, 32> = ""
+        if cur == 0u64 then break acc end
+        let ch: Utf8<1, 1> = digit_char((cur % 10u64) as Int64)
+        continue(cur / 10u64, cat32(ch, acc))
+      end
+      cat32("-", body)
+    else
+      repeat max_iters 24 with cur: UInt64 = (v as UInt64), acc: Utf8<0, 32> = ""
+        if cur == 0u64 then break acc end
+        let ch: Utf8<1, 1> = digit_char((cur % 10u64) as Int64)
+        continue(cur / 10u64, cat32(ch, acc))
+      end
+    end
+  end
+end
+
+export pure fn ingest_is_reserved_envelope_key(lower: Utf8<0, 64>) -> Bool
+  str_eq(lower, "schema") || str_eq(lower, "project") || str_eq(lower, "status") || str_eq(lower, "summary") || str_eq(lower, "result")
+end
+
+pure fn hex_nibble(b: UInt8) -> Int64
+  if b >= 48u8 && b <= 57u8 then
+    (b - 48u8) as Int64
+  else
+    if b >= 97u8 && b <= 102u8 then
+      ((b - 97u8) as Int64) + 10i64
+    else
+      if b >= 65u8 && b <= 70u8 then ((b - 65u8) as Int64) + 10i64 else -1i64 end
+    end
+  end
+end
+
+pure fn parse_hex4_bytes(s: Bytes<0, 32768>, pos: UInt64) -> Int64
+  let n0: Int64 = hex_nibble(s.at(pos).unwrap_or(0u8))
+  let n1: Int64 = hex_nibble(s.at(pos + 1u64).unwrap_or(0u8))
+  let n2: Int64 = hex_nibble(s.at(pos + 2u64).unwrap_or(0u8))
+  let n3: Int64 = hex_nibble(s.at(pos + 3u64).unwrap_or(0u8))
+  if n0 < 0i64 || n1 < 0i64 || n2 < 0i64 || n3 < 0i64 then
+    -1i64
+  else
+    ((n0 * 16i64 + n1) * 16i64 + n2) * 16i64 + n3
+  end
+end
+
+pure fn step_surrogate_scan_bytes(s: Bytes<0, 32768>, n: UInt64, i: UInt64, in_str: Bool, is_final: Bool) -> (Bool, Bool, UInt64, Bool)
+  if i >= n then
+    (true, false, i, in_str)
+  else
+    let c: UInt8 = s.at(i).unwrap_or(0u8)
+    if !in_str then
+      (false, false, i + 1u64, c == 34u8)
+    else
+      if c == 34u8 then
+        (false, false, i + 1u64, false)
+      else
+        if c != 92u8 then
+          (false, false, i + 1u64, true)
+        else
+          if !is_final && i + 12u64 > n then
+            (true, false, i, true)
+          else
+            if i + 1u64 >= n then
+              (true, false, n, true)
+            else
+              let nxt: UInt8 = s.at(i + 1u64).unwrap_or(0u8)
+              if nxt != 117u8 then
+                (false, false, i + 2u64, true)
+              else
+                if i + 6u64 > n then
+                  (true, false, n, true)
+                else
+                  let v: Int64 = parse_hex4_bytes(s, i + 2u64)
+                  if v < 0i64 then
+                    (false, false, i + 2u64, true)
+                  else
+                    let i_after: UInt64 = i + 5u64
+                    if v >= 55296i64 && v <= 56319i64 then
+                      if i_after + 6u64 >= n || s.at(i_after + 1u64).unwrap_or(0u8) != 92u8 || s.at(i_after + 2u64).unwrap_or(0u8) != 117u8 then
+                        (true, true, i_after, true)
+                      else
+                        let lo: Int64 = parse_hex4_bytes(s, i_after + 3u64)
+                        if lo < 56320i64 || lo > 57343i64 then
+                          (true, true, i_after, true)
+                        else
+                          (false, false, i_after + 7u64, true)
+                        end
+                      end
+                    else
+                      if v >= 56320i64 && v <= 57343i64 then
+                        (true, true, i_after, true)
+                      else
+                        (false, false, i_after + 1u64, true)
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn ingest_scan_surrogate_chunk(s: Bytes<0, 32768>, in_str_in: Bool, is_final: Bool) -> SurrogateChunkOutF5
+  let n: UInt64 = s.len()
+  repeat max_iters 32769 with i: UInt64 = 0u64, in_str: Bool = in_str_in
+    let st: (Bool, Bool, UInt64, Bool) = step_surrogate_scan_bytes(s, n, i, in_str, is_final)
+    if st.0 then
+      break SurrogateChunkOutF5 { unpaired: st.1, in_str_out: st.3, consumed_bytes: (st.2 as Int64) }
+    end
+    continue(st.2, st.3)
+  end
+end
+
+pure fn app_fmt_op(xs: Seq<JsonFmtOpF5, 0, 64>, op: JsonFmtOpF5) -> Seq<JsonFmtOpF5, 0, 64>
+  let r: Result<Seq<JsonFmtOpF5, 0, 64>, Unit> = xs.append(op)
+  match r Ok(v) -> v Err(_) -> xs end
+end
+
+export pure fn ingest_format_json_plan_spans(
+  chunk: Bytes<0, 32768>,
+  is_last_chunk: Bool,
+  in_str_in: Bool,
+  esc_in: Bool,
+  depth_in: Int64
+) -> JsonFmtChunkOutF5
+  let n: UInt64 = chunk.len()
+  repeat max_iters 32769 with i: UInt64 = 0u64, seg_start: UInt64 = 0u64, in_str: Bool = in_str_in, esc: Bool = esc_in, depth: Int64 = depth_in, ops: Seq<JsonFmtOpF5, 0, 64> = [; cap 64]
+    if i >= n || ops.len() >= 63u64 then
+      let final_ops: Seq<JsonFmtOpF5, 0, 64> = if i > seg_start then
+        app_fmt_op(ops, JsonFmtOpF5 { copy_start: (seg_start as Int64), copy_end: (i as Int64), kind: 0i64, depth: depth })
+      else
+        ops
+      end
+      break JsonFmtChunkOutF5 { ops: final_ops, consumed_bytes: (i as Int64), in_str_out: in_str, esc_out: esc, depth_out: depth, failed: false }
+    end
+    let c: UInt8 = chunk.at(i).unwrap_or(0u8)
+    if in_str then
+      let n_esc: Bool = if esc then false else c == 92u8 end
+      let n_in_str: Bool = if !esc && c == 34u8 then false else true end
+      continue(i + 1u64, seg_start, n_in_str, n_esc, depth, ops)
+    else
+      if c == 34u8 then
+        continue(i + 1u64, seg_start, true, false, depth, ops)
+      else
+        if c == 123u8 || c == 91u8 then
+          if !is_last_chunk && i + 1u64 >= n then
+            let final_ops: Seq<JsonFmtOpF5, 0, 64> = if i > seg_start then
+              app_fmt_op(ops, JsonFmtOpF5 { copy_start: (seg_start as Int64), copy_end: (i as Int64), kind: 0i64, depth: depth })
+            else
+              ops
+            end
+            break JsonFmtChunkOutF5 { ops: final_ops, consumed_bytes: (i as Int64), in_str_out: false, esc_out: false, depth_out: depth, failed: false }
+          end
+          let closing: UInt8 = if c == 91u8 then 93u8 else 125u8 end
+          if i + 1u64 < n && chunk.at(i + 1u64).unwrap_or(0u8) == closing then
+            continue(i + 2u64, seg_start, false, false, depth, ops)
+          else
+            let nd: Int64 = depth + 1i64
+            let nops: Seq<JsonFmtOpF5, 0, 64> = app_fmt_op(ops, JsonFmtOpF5 { copy_start: (seg_start as Int64), copy_end: ((i + 1u64) as Int64), kind: 1i64, depth: nd })
+            continue(i + 1u64, i + 1u64, false, false, nd, nops)
+          end
+        else
+          if c == 125u8 || c == 93u8 then
+            let nd: Int64 = depth - 1i64
+            if nd < 0i64 then
+              break JsonFmtChunkOutF5 { ops: [; cap 64], consumed_bytes: (i as Int64), in_str_out: false, esc_out: false, depth_out: nd, failed: true }
+            end
+            let nops: Seq<JsonFmtOpF5, 0, 64> = app_fmt_op(ops, JsonFmtOpF5 { copy_start: (seg_start as Int64), copy_end: (i as Int64), kind: 2i64, depth: nd })
+            continue(i + 1u64, i + 1u64, false, false, nd, nops)
+          else
+            if c == 44u8 then
+              let nops: Seq<JsonFmtOpF5, 0, 64> = app_fmt_op(ops, JsonFmtOpF5 { copy_start: (seg_start as Int64), copy_end: ((i + 1u64) as Int64), kind: 1i64, depth: depth })
+              continue(i + 1u64, i + 1u64, false, false, depth, nops)
+            else
+              if c == 58u8 then
+                let nops: Seq<JsonFmtOpF5, 0, 64> = app_fmt_op(ops, JsonFmtOpF5 { copy_start: (seg_start as Int64), copy_end: ((i + 1u64) as Int64), kind: 3i64, depth: depth })
+                continue(i + 1u64, i + 1u64, false, false, depth, nops)
+              else
+                continue(i + 1u64, seg_start, false, false, depth, ops)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn ingest_summarize_complex(is_map: Bool, is_arr: Bool, count: Int64) -> Utf8<0, 64>
+  if is_map then
+    if count == 1i64 then "{1 key}" else cat64("{", cat64(i64_to_str(count), " keys}")) end
+  else
+    if is_arr then
+      if count == 1i64 then "[1 item]" else cat64("[", cat64(i64_to_str(count), " items]")) end
+    else
+      "object"
+    end
+  end
+end
+
+export pure fn ingest_truncate_runes(s: Utf8<0, 32768>, max_runes: Int64) -> Utf8<0, 32768>
+  if max_runes <= 0i64 then
+    s
+  else
+    let mr: UInt64 = (max_runes as UInt64)
+    if s.scalar_len() <= mr then
+      s
+    else
+      let r: Result<Utf8<0, 32768>, Unit> = s.scalar_slice(0u64, mr)
+      let sl: Utf8<0, 32768> = match r Ok(v) -> v Err(_) -> s end
+      cat32k(sl, "…")
+    end
+  end
+end
+
+export pure fn ingest_safe_snippet(cleaned: Utf8<0, 4096>, truncated: Bool) -> Utf8<0, 4096>
+  if str_eq(cleaned, "") then
+    ""
+  else
+    if truncated then
+      let r: Result<Utf8<0, 4096>, Unit> = cleaned.concat("… (truncated)")
+      match r Ok(v) -> v Err(_) -> cleaned end
+    else
+      cleaned
+    end
+  end
+end
+
+export pure fn ingest_search_index_append_tokens(
+  acc_in: Utf8<0, 16384>,
+  tokens: Seq<Utf8<0, 1024>, 0, 128>
+) -> Utf8<0, 16384>
+  let tn: UInt64 = tokens.len()
+  repeat max_iters 129 with idx: UInt64 = 0u64, acc: Utf8<0, 16384> = acc_in
+    if idx >= tn || acc.scalar_len() >= 4097u64 then break acc end
+    let tok: Utf8<0, 1024> = tokens.get(idx).unwrap_or("")
+    if str_eq(tok, "") then
+      continue(idx + 1u64, acc)
+    else
+      continue(idx + 1u64, cat16k(acc, tok))
+    end
+  end
+end
+
+export record SearchFieldInF5
+  key: Utf8<0, 256>
+  val: Utf8<0, 1024>
+  is_complex: Bool
+end
+
+pure fn trunc_runes_1024(s: Utf8<0, 1024>, max_runes: Int64) -> Utf8<0, 1024>
+  if max_runes <= 0i64 then
+    s
+  else
+    let mr: UInt64 = (max_runes as UInt64)
+    if s.scalar_len() <= mr then
+      s
+    else
+      let r: Result<Utf8<0, 1024>, Unit> = s.scalar_slice(0u64, mr)
+      let sl: Utf8<0, 1024> = match r Ok(v) -> v Err(_) -> s end
+      cat1024(sl, "…")
+    end
+  end
+end
+
+export pure fn ingest_search_index_append_fields(
+  acc_in: Utf8<0, 16384>,
+  fields: Seq<SearchFieldInF5, 0, 128>
+) -> Utf8<0, 16384>
+  let fn_len: UInt64 = fields.len()
+  repeat max_iters 129 with idx: UInt64 = 0u64, acc: Utf8<0, 16384> = acc_in
+    if idx >= fn_len || acc.scalar_len() >= 4096u64 then break acc end
+    let f: SearchFieldInF5 = fields.get(idx).unwrap_or(SearchFieldInF5 { key: "", val: "", is_complex: true })
+    let acc1: Utf8<0, 16384> = cat16k(acc, cat16k(" ", f.key))
+    let acc2: Utf8<0, 16384> = if !f.is_complex then
+      cat16k(acc1, cat16k(" ", trunc_runes_1024(f.val, 128i64)))
+    else
+      acc1
+    end
+    continue(idx + 1u64, acc2)
+  end
+end
+
+export pure fn ingest_classify_dup_item(
+  policy: Utf8<0, 32>,
+  is_anchor: Bool,
+  anchor_input_index: Int64,
+  anchor_source: Utf8<0, 4096>,
+  anchor_sha: Utf8<0, 128>,
+  item_sha: Utf8<0, 128>
+) -> DupItemDecisionF5
+  if is_anchor then
+    DupItemDecisionF5 {
+      keep: true, is_skipped: false, is_exact: false, is_conflict: false,
+      mark_anchor_later: false, duplicate_kind: "", duplicate_of_index: 0i64,
+      duplicate_of_source: "", dedupe_policy: ""
+    }
+  else
+    let is_exact: Bool = str_eq(item_sha, anchor_sha)
+    let kind: Utf8<0, 32> = if is_exact then "exact" else "conflict" end
+    if str_eq(policy, "last") || str_eq(policy, "first") then
+      DupItemDecisionF5 {
+        keep: false, is_skipped: true, is_exact: is_exact, is_conflict: !is_exact,
+        mark_anchor_later: false, duplicate_kind: kind, duplicate_of_index: anchor_input_index,
+        duplicate_of_source: anchor_source, dedupe_policy: policy
+      }
+    else
+      DupItemDecisionF5 {
+        keep: true, is_skipped: false, is_exact: is_exact, is_conflict: !is_exact,
+        mark_anchor_later: true, duplicate_kind: kind, duplicate_of_index: anchor_input_index,
+        duplicate_of_source: anchor_source, dedupe_policy: "keep"
+      }
+    end
+  end
+end
+
+export pure fn ingest_tally_counts_chunk(
+  cur_c: CountsF5,
+  cur_v: VerCountsF5,
+  statuses: Seq<Utf8<0, 64>, 0, 256>,
+  ver_states: Seq<Utf8<0, 64>, 0, 256>
+) -> (CountsF5, VerCountsF5)
+  let sc: (Int64, Int64, Int64) = fold statuses init (cur_c.ok, cur_c.attention, cur_c.err) max_steps 257 |acc, s, _idx|
+    if str_eq(s, "ok") then
+      fold_continue((acc.0 + 1i64, acc.1, acc.2))
+    else
+      if str_eq(s, "attention") then
+        fold_continue((acc.0, acc.1 + 1i64, acc.2))
+      else
+        if str_eq(s, "error") then fold_continue((acc.0, acc.1, acc.2 + 1i64)) else fold_continue(acc) end
+      end
+    end
+  end
+  let vc: (Int64, Int64, Int64, Int64, Int64) = fold ver_states init (cur_v.current, cur_v.historical_only, cur_v.unsigned, cur_v.invalid, cur_v.trust_out_of_date) max_steps 257 |acc, v, _idx|
+    if str_eq(v, "current") then
+      fold_continue((acc.0 + 1i64, acc.1, acc.2, acc.3, acc.4))
+    else
+      if str_eq(v, "historical_only") then
+        fold_continue((acc.0, acc.1 + 1i64, acc.2, acc.3, acc.4))
+      else
+        if str_eq(v, "unsigned") then
+          fold_continue((acc.0, acc.1, acc.2 + 1i64, acc.3, acc.4))
+        else
+          if str_eq(v, "trust_out_of_date") then
+            fold_continue((acc.0, acc.1, acc.2, acc.3, acc.4 + 1i64))
+          else
+            fold_continue((acc.0, acc.1, acc.2, acc.3 + 1i64, acc.4))
+          end
+        end
+      end
+    end
+  end
+  let c: CountsF5 = CountsF5 { ..cur_c, ok: sc.0, attention: sc.1, err: sc.2 }
+  let vout: VerCountsF5 = VerCountsF5 { current: vc.0, historical_only: vc.1, unsigned: vc.2, invalid: vc.3, trust_out_of_date: vc.4 }
+  (c, vout)
+end
+
+export pure fn ingest_finalize_counts(
+  base_c: CountsF5,
+  total_inputs: Int64,
+  valid_count: Int64,
+  displayed_count: Int64,
+  skipped_count: Int64,
+  invalid_count: Int64,
+  unique_projects: Int64,
+  exact_dupes: Int64,
+  conflict_dupes: Int64
+) -> CountsF5
+  CountsF5 {
+    total_inputs: total_inputs,
+    valid: valid_count,
+    displayed: displayed_count,
+    ok: base_c.ok,
+    attention: base_c.attention,
+    err: base_c.err,
+    unique_projects: unique_projects,
+    duplicates: exact_dupes + conflict_dupes,
+    exact_duplicates: exact_dupes,
+    conflicting_duplicates: conflict_dupes,
+    skipped_duplicates: skipped_count,
+    invalid: invalid_count
+  }
+end
+
+pure fn is_lower_hex64(s: Utf8<0, 128>) -> Bool
+  if s.byte_len() != 64u64 then
+    false
+  else
+    repeat max_iters 65 with i: UInt64 = 0u64
+      if i >= 64u64 then break true end
+      let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+      if !((b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)) then break false end
+      continue(i + 1u64)
+    end
+  end
+end
+
+pure fn ver_state_valid(v: Utf8<0, 64>) -> Bool
+  str_eq(v, "current") || str_eq(v, "historical_only") || str_eq(v, "unsigned") || str_eq(v, "invalid") || str_eq(v, "trust_out_of_date")
+end
+
+export pure fn ingest_validate_ver_entry(idx: Int64, state: Utf8<0, 64>, report_sha256: Utf8<0, 128>, report_size: Int64) -> CheckOutcomeF5
+  if !ver_state_valid(state) then
+    CheckOutcomeF5 { ok: false, error_msg: cat256(cat256("verification map entry ", i64_to_str(idx)), cat256(" has invalid state: ", state)) }
+  else
+    if !str_eq(report_sha256, "") && !is_lower_hex64(report_sha256) then
+      CheckOutcomeF5 { ok: false, error_msg: cat256(cat256("verification map entry ", i64_to_str(idx)), cat256(" has invalid report_sha256: ", report_sha256)) }
+    else
+      if report_size < 0i64 then
+        CheckOutcomeF5 { ok: false, error_msg: cat256(cat256("verification map entry ", i64_to_str(idx)), " has negative report_size") }
+      else
+        CheckOutcomeF5 { ok: true, error_msg: "" }
+      end
+    end
+  end
+end
+
+pure fn validate_single_match(m: VerMatchInF5, raw_sha: Utf8<0, 128>, size_bytes: Int64) -> (Bool, Utf8<0, 64>, Utf8<0, 64>, Utf8<0, 256>)
+  if !ver_state_valid(m.state) then
+    (false, "invalid", "malformed", cat256("unsupported verification state: ", m.state))
+  else
+    if !str_eq(m.report_sha256, "") && !str_eq(m.report_sha256, raw_sha) then
+      (false, "invalid", "digest_mismatch", "report bytes do not match verified SHA-256")
+    else
+      if m.report_size > 0i64 && m.report_size != size_bytes then
+        (false, "invalid", "digest_mismatch", "report size does not match verified byte count")
+      else
+        (true, m.state, "", "")
+      end
+    end
+  end
+end
+
+export pure fn ingest_ver_fold_digest_chunk(
+  st_in: VerFoldStateF5,
+  digest_matches: Seq<VerMatchInF5, 0, 64>,
+  raw_sha256: Utf8<0, 128>,
+  size_bytes: Int64
+) -> VerFoldStateF5
+  fold digest_matches init st_in max_steps 65 |acc, item, _idx|
+    if acc.conflict then
+      fold_break(acc)
+    else
+      let vi: (Bool, Utf8<0, 64>, Utf8<0, 64>, Utf8<0, 256>) = validate_single_match(item, raw_sha256, size_bytes)
+      if !acc.has_first then
+        fold_continue(VerFoldStateF5 {
+          has_first: true,
+          first_ok: vi.0,
+          first_state: vi.1,
+          first_pkt: item.packet_id,
+          first_failure_code: vi.2,
+          first_detail: vi.3,
+          conflict: false,
+          src_mismatch: acc.src_mismatch
+        })
+      else
+        if !str_eq(vi.1, acc.first_state) || !str_eq(item.packet_id, acc.first_pkt) then
+          fold_break(VerFoldStateF5 { ..acc, conflict: true })
+        else
+          fold_continue(acc)
+        end
+      end
+    end
+  end
+end
+
+export pure fn ingest_ver_fold_source_chunk(
+  st_in: VerFoldStateF5,
+  src_shas: Seq<Utf8<0, 128>, 0, 64>,
+  raw_sha256: Utf8<0, 128>
+) -> VerFoldStateF5
+  if st_in.src_mismatch then
+    st_in
+  else
+    let mm: Bool = fold src_shas init false max_steps 65 |acc, s, _idx|
+      if !str_eq(s, "") && !str_eq(s, raw_sha256) then fold_break(true) else fold_continue(acc) end
+    end
+    VerFoldStateF5 { ..st_in, src_mismatch: mm }
+  end
+end
+
+export pure fn ingest_ver_finalize(st: VerFoldStateF5) -> VerDecisionF5
+  if st.has_first then
+    if st.conflict then
+      VerDecisionF5 { kind: "conflict", matched_idx: -1i64, failure_code: "conflict", detail: "conflicting verification entries for the same report digest" }
+    else
+      if !st.first_ok then
+        VerDecisionF5 { kind: "invalid", matched_idx: 0i64, failure_code: st.first_failure_code, detail: st.first_detail }
+      else
+        VerDecisionF5 { kind: "matched", matched_idx: 0i64, failure_code: "", detail: "" }
+      end
+    end
+  else
+    if st.src_mismatch then
+      VerDecisionF5 { kind: "digest_mismatch", matched_idx: -1i64, failure_code: "digest_mismatch", detail: "report bytes changed after verification (raw SHA-256 mismatch)" }
+    else
+      VerDecisionF5 { kind: "unsigned", matched_idx: -1i64, failure_code: "", detail: "no verified signature attached" }
+    end
+  end
+end
+
+export pure fn render_plural_word(n: Int64, singular: Utf8<0, 32>, plural: Utf8<0, 32>) -> Utf8<0, 32>
+  if n == 1i64 then singular else plural end
+end
+
+pure fn pad_spaces(n: UInt64, s: Utf8<0, 1024>) -> Utf8<0, 1024>
+  repeat max_iters 1025 with i: UInt64 = 0u64, acc: Utf8<0, 1024> = ""
+    if i >= n then break cat1024(acc, s) end
+    continue(i + 1u64, cat1024(acc, " "))
+  end
+end
+
+pure fn fit_ascii_once(raw: Utf8<0, 1024>, min_len: Int64, max_len: Int64) -> Utf8<0, 1024>
+  if max_len <= 0i64 then
+    ""
+  else
+    let lim: UInt64 = (max_len as UInt64)
+    let min_u: UInt64 = if min_len < 0i64 then 0u64 else (min_len as UInt64) end
+    let n: UInt64 = raw.byte_len()
+    let built: Utf8<0, 1024> = repeat max_iters 1025 with i: UInt64 = 0u64, acc: Utf8<0, 1024> = ""
+      if i >= n || acc.byte_len() >= lim then break acc end
+      let c: UInt8 = raw.byte_at(i).unwrap_or(0u8)
+      let ch: Utf8<0, 1024> = if c >= 32u8 && c <= 126u8 then
+        slice_1024(raw, i, i + 1u64)
+      else
+        if c == 10u8 || c == 9u8 then " " else "?" end
+      end
+      continue(i + 1u64, cat1024(acc, ch))
+    end
+    if built.byte_len() < min_u then
+      pad_spaces(min_u - built.byte_len(), built)
+    else
+      built
+    end
+  end
+end
+
+export pure fn render_fit_ascii(raw: Utf8<0, 1024>, min_len: Int64, max_len: Int64, fallback: Utf8<0, 1024>) -> Utf8<0, 1024>
+  if max_len <= 0i64 then
+    ""
+  else
+    let lim: UInt64 = (max_len as UInt64)
+    let min_u: UInt64 = if min_len < 0i64 then 0u64 else (min_len as UInt64) end
+    let n: UInt64 = raw.byte_len()
+    let built: Utf8<0, 1024> = repeat max_iters 1025 with i: UInt64 = 0u64, acc: Utf8<0, 1024> = ""
+      if i >= n || acc.byte_len() >= lim then break acc end
+      let c: UInt8 = raw.byte_at(i).unwrap_or(0u8)
+      let ch: Utf8<0, 1024> = if c >= 32u8 && c <= 126u8 then
+        slice_1024(raw, i, i + 1u64)
+      else
+        if c == 10u8 || c == 9u8 then " " else "?" end
+      end
+      continue(i + 1u64, cat1024(acc, ch))
+    end
+    if built.byte_len() < min_u then
+      if !str_eq(fallback, "") then
+        fit_ascii_once(fallback, min_len, max_len)
+      else
+        pad_spaces(min_u - built.byte_len(), built)
+      end
+    else
+      built
+    end
+  end
+end
+
+pure fn fit_utf8_once(clean: Utf8<0, 1024>, min_len: Int64, max_len: Int64) -> Utf8<0, 1024>
+  if max_len <= 0i64 then
+    ""
+  else
+    let lim: UInt64 = (max_len as UInt64)
+    let min_u: UInt64 = if min_len < 0i64 then 0u64 else (min_len as UInt64) end
+    let trimmed: Utf8<0, 1024> = if clean.byte_len() <= lim then
+      clean
+    else
+      let cut: UInt64 = repeat max_iters 5 with j: UInt64 = lim
+        if j == 0u64 then break 0u64 end
+        let b: UInt8 = clean.byte_at(j).unwrap_or(0u8)
+        if b < 128u8 || b >= 192u8 then break j end
+        continue(j - 1u64)
+      end
+      slice_1024(clean, 0u64, cut)
+    end
+    if trimmed.byte_len() < min_u then
+      pad_spaces(min_u - trimmed.byte_len(), trimmed)
+    else
+      trimmed
+    end
+  end
+end
+
+export pure fn render_fit_utf8(clean: Utf8<0, 1024>, min_len: Int64, max_len: Int64, fallback: Utf8<0, 1024>) -> Utf8<0, 1024>
+  if max_len <= 0i64 then
+    ""
+  else
+    let lim: UInt64 = (max_len as UInt64)
+    let min_u: UInt64 = if min_len < 0i64 then 0u64 else (min_len as UInt64) end
+    let trimmed: Utf8<0, 1024> = if clean.byte_len() <= lim then
+      clean
+    else
+      let cut: UInt64 = repeat max_iters 5 with j: UInt64 = lim
+        if j == 0u64 then break 0u64 end
+        let b: UInt8 = clean.byte_at(j).unwrap_or(0u8)
+        if b < 128u8 || b >= 192u8 then break j end
+        continue(j - 1u64)
+      end
+      slice_1024(clean, 0u64, cut)
+    end
+    if trimmed.byte_len() < min_u then
+      if !str_eq(fallback, "") then
+        fit_utf8_once(fallback, min_len, max_len)
+      else
+        pad_spaces(min_u - trimmed.byte_len(), trimmed)
+      end
+    else
+      trimmed
+    end
+  end
+end
+
+export pure fn render_summary_texts(unique_projects: Int64, total_inputs: Int64, exact_dupes: Int64, conflict_dupes: Int64, dupes: Int64, skipped: Int64, invalid: Int64) -> SummaryTextsF5
+  let unique_sub: Utf8<0, 128> = cat128(cat128(i64_to_str(unique_projects), cat128(" unique ", render_plural_word(unique_projects, "project", "projects"))), cat128(" - ", cat128(i64_to_str(total_inputs), cat128(" total ", render_plural_word(total_inputs, "input", "inputs")))))
+  let dup_sub: Utf8<0, 128> = cat128(i64_to_str(exact_dupes), cat128(" exact - ", cat128(i64_to_str(conflict_dupes), " conflict")))
+  let dup_text: Utf8<0, 512> = if dupes > 0i64 then
+    cat512(cat512(i64_to_str(dupes), cat512(" duplicate ", render_plural_word(dupes, "report", "reports"))), cat512(" found across ingested inputs (", cat512(i64_to_str(exact_dupes), cat512(" exact payload ", cat512(render_plural_word(exact_dupes, "match", "matches"), cat512(", ", cat512(i64_to_str(conflict_dupes), cat512(" conflicting project ", cat512(render_plural_word(conflict_dupes, "report", "reports"), ").")))))))))
+  else
+    ""
+  end
+  let dup_omitted: Utf8<0, 128> = if dupes > 0i64 then
+    if skipped > 0i64 then
+      cat128(" (", cat128(i64_to_str(skipped), " omitted from primary list and recorded below)."))
+    else
+      "."
+    end
+  else
+    ""
+  end
+  let inv_text: Utf8<0, 512> = if invalid > 0i64 then
+    let verb: Utf8<0, 32> = render_plural_word(invalid, "input", "inputs")
+    cat512(i64_to_str(invalid), cat512(" ", cat512(verb, " failed schema or read validation and could not be rendered as healthy reports. See Invalid & Rejected Inputs below for full diagnostics and provenance.")))
+  else
+    ""
+  end
+  SummaryTextsF5 { unique_sub: unique_sub, dup_sub: dup_sub, dup_text: dup_text, dup_omitted: dup_omitted, inv_text: inv_text }
+end
+
+export pure fn render_repro_head_count(total: Int64, quorum_met: Int64) -> Utf8<0, 128>
+  cat128(cat128(i64_to_str(total), cat128(" ", render_plural_word(total, "evaluation", "evaluations"))), cat128(" - ", cat128(i64_to_str(quorum_met), " quorum met")))
+end
+
+export pure fn render_diagnostics_texts(empty_with_invalid: Bool, invalid_cnt: Int64, schema: Utf8<0, 64>, policy: Utf8<0, 32>, skipped_total: Int64, skipped_batch_len: Int64) -> DiagTextsF5
+  let empty_lead: Utf8<0, 256> = if empty_with_invalid then
+    let verb: Utf8<0, 32> = if invalid_cnt == 1i64 then "input was" else "inputs were" end
+    cat256(i64_to_str(invalid_cnt), cat256(" ", cat256(verb, cat256(" processed, but none satisfied the ", cat256(schema, " contract. Inspect the rejected input diagnostics below.")))))
+  else
+    ""
+  end
+  let skipped_heading: Utf8<0, 128> = cat128("Deduplicated Reports (Omitted by Policy: ", cat128(policy, ")"))
+  let skipped_count_label: Utf8<0, 64> = cat64(i64_to_str(skipped_total), " omitted")
+  let skipped_meta: Utf8<0, 64> = if skipped_batch_len == 0i64 then
+    "none"
+  else
+    cat64(i64_to_str(skipped_total), cat64(" ", render_plural_word(skipped_total, "entry", "entries")))
+  end
+  let invalid_count_label: Utf8<0, 64> = cat64(i64_to_str(invalid_cnt), " rejected")
+  DiagTextsF5 { empty_lead: empty_lead, skipped_heading: skipped_heading, skipped_count_label: skipped_count_label, skipped_meta: skipped_meta, invalid_count_label: invalid_count_label }
+end
+
+export pure fn ingest_demo_verdict_summary(
+  escaping_ok: Bool,
+  html_bytes: Int64,
+  total_inputs: Int64,
+  valid: Int64,
+  unique_projects: Int64,
+  dupes: Int64,
+  invalid: Int64
+) -> (Utf8<0, 32>, Utf8<0, 512>)
+  if !escaping_ok then
+    ("error", "Offline demo failed HTML escaping self-check on untrusted synthetic content.")
+  else
+    let p1: Utf8<0, 512> = cat512("Rendered offline operator dashboard (", cat512(i64_to_str(html_bytes), cat512(" bytes) from ", cat512(i64_to_str(total_inputs), " synthetic inputs ("))))
+    let p2: Utf8<0, 512> = cat512(i64_to_str(valid), cat512(" valid across ", cat512(i64_to_str(unique_projects), cat512(" projects, ", cat512(i64_to_str(dupes), cat512(" duplicate, ", cat512(i64_to_str(invalid), " invalid) with HTML escaping verified.")))))))
+    ("ok", cat512(p1, p2))
+  end
+end
+
+export pure fn ingest_self_report_status_summary(
+  mode: Utf8<0, 32>,
+  total_inputs: Int64,
+  valid: Int64,
+  displayed: Int64,
+  unique_projects: Int64,
+  dupes: Int64,
+  conflict_dupes: Int64,
+  err_cnt: Int64,
+  invalid: Int64
+) -> (Utf8<0, 32>, Utf8<0, 512>)
+  let status: Utf8<0, 32> = if displayed == 0i64 && invalid > 0i64 then
+    "error"
+  else
+    if invalid > 0i64 || conflict_dupes > 0i64 || err_cnt > 0i64 then "attention" else "ok" end
+  end
+  let p1: Utf8<0, 512> = cat512("Processed ", cat512(i64_to_str(total_inputs), cat512(" input(s) via ", cat512(mode, ": "))))
+  let p2: Utf8<0, 512> = cat512(i64_to_str(valid), cat512(" valid across ", cat512(i64_to_str(unique_projects), cat512(" project(s), ", cat512(i64_to_str(dupes), cat512(" duplicate(s), ", cat512(i64_to_str(invalid), " invalid.")))))))
+  (status, cat512(p1, p2))
+end
+
+export record EnvelopeCheckInF5
+  has_schema: Bool
+  schema_str_ok: Bool
+  schema_eq: Bool
+  schema_val: Utf8<0, 128>
+  has_project: Bool
+  project_str_ok: Bool
+  project_non_empty: Bool
+  has_status: Bool
+  status_str_ok: Bool
+  status_val: Utf8<0, 64>
+  has_summary: Bool
+  summary_str_ok: Bool
+  summary_non_empty: Bool
+  has_result: Bool
+end
+
+export record EnvelopeCheckOutF5
+  ok: Bool
+  code: Utf8<0, 64>
+  error_msg: Utf8<0, 256>
+end
+
+export pure fn ingest_validate_envelope_fields(in: EnvelopeCheckInF5) -> EnvelopeCheckOutF5
+  if !in.has_schema then
+    EnvelopeCheckOutF5 { ok: false, code: "invalid_schema", error_msg: "missing required field \"schema\" (expected \"agent-report/v1\")" }
+  else
+    if !in.schema_str_ok then
+      EnvelopeCheckOutF5 { ok: false, code: "invalid_type", error_msg: "field \"schema\": must be a valid JSON string" }
+    else
+      if !in.schema_eq then
+        EnvelopeCheckOutF5 { ok: false, code: "invalid_schema", error_msg: cat256("unsupported schema \"", cat256(in.schema_val, "\" (expected \"agent-report/v1\")")) }
+      else
+        if !in.has_project then
+          EnvelopeCheckOutF5 { ok: false, code: "missing_field", error_msg: "missing required field \"project\"" }
+        else
+          if !in.project_str_ok then
+            EnvelopeCheckOutF5 { ok: false, code: "invalid_type", error_msg: "field \"project\": must be a valid JSON string" }
+          else
+            if !in.project_non_empty then
+              EnvelopeCheckOutF5 { ok: false, code: "missing_field", error_msg: "field \"project\" must be a non-empty string" }
+            else
+              if !in.has_status then
+                EnvelopeCheckOutF5 { ok: false, code: "invalid_status", error_msg: "missing required field \"status\" (allowed: ok, attention, error)" }
+              else
+                if !in.status_str_ok then
+                  EnvelopeCheckOutF5 { ok: false, code: "invalid_type", error_msg: "field \"status\": must be a valid JSON string" }
+                else
+                  if !str_eq(in.status_val, "ok") && !str_eq(in.status_val, "attention") && !str_eq(in.status_val, "error") then
+                    EnvelopeCheckOutF5 { ok: false, code: "invalid_status", error_msg: cat256("invalid status \"", cat256(in.status_val, "\" (allowed: ok, attention, error)")) }
+                  else
+                    if !in.has_summary then
+                      EnvelopeCheckOutF5 { ok: false, code: "missing_field", error_msg: "missing required field \"summary\"" }
+                    else
+                      if !in.summary_str_ok then
+                        EnvelopeCheckOutF5 { ok: false, code: "invalid_type", error_msg: "field \"summary\": must be a valid JSON string" }
+                      else
+                        if !in.summary_non_empty then
+                          EnvelopeCheckOutF5 { ok: false, code: "missing_field", error_msg: "field \"summary\" must be a non-empty string" }
+                        else
+                          if !in.has_result then
+                            EnvelopeCheckOutF5 { ok: false, code: "invalid_result", error_msg: "missing required field \"result\" (must be a JSON object)" }
+                          else
+                            EnvelopeCheckOutF5 { ok: true, code: "", error_msg: "" }
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn ingest_classify_read_error(is_size_err: Bool, is_unsafe_err: Bool, is_perm_err: Bool) -> Utf8<0, 32>
+  if is_size_err then
+    "too_large"
+  else
+    if is_unsafe_err then
+      "unsafe_file"
+    else
+      if is_perm_err then "read_error" else "read_error" end
+    end
+  end
+end
+
+export pure fn ingest_check_input_size(size_bytes: Int64, max_bytes: Int64) -> CheckOutcomeF5
+  if size_bytes > max_bytes then
+    CheckOutcomeF5 {
+      ok: false,
+      error_msg: cat256("input exceeds maximum allowed size (", cat256(i64_to_str(size_bytes), cat256(" bytes > ", cat256(i64_to_str(max_bytes), " bytes limit)"))))
+    }
+  else
+    CheckOutcomeF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn ingest_spec_prop_plural(n: Int64) -> Bool
+  if n == 1i64 then
+    str_eq(render_plural_word(n, "entry", "entries"), "entry")
+  else
+    str_eq(render_plural_word(n, "entry", "entries"), "entries")
+  end
+end
+
+export pure fn ingest_spec_prop_fit_ascii(s: Utf8<0, 1024>) -> Bool
+  render_fit_ascii(s, 0i64, 16i64, "").byte_len() <= 16u64
+end
+
+export pure fn ingest_spec_check_all() -> Bool
+  let r1: Bool = ingest_is_reserved_envelope_key("schema") && !ingest_is_reserved_envelope_key("extra")
+  let pair_b: Bytes<0, 32768> = "\"\\uD83D\\uDE00\"".to_bytes()
+  let lone_b: Bytes<0, 32768> = "\"\\uD83D\"".to_bytes()
+  let s1: Bool = !ingest_scan_surrogate_chunk(pair_b, false, true).unpaired && ingest_scan_surrogate_chunk(lone_b, false, true).unpaired
+  let jp: JsonFmtChunkOutF5 = ingest_format_json_plan_spans("{\"a\":1}".to_bytes(), true, false, false, 0i64)
+  let j1: Bool = !jp.failed && jp.consumed_bytes == 7i64 && jp.ops.len() == 3u64 && ingest_format_json_plan_spans("}".to_bytes(), true, false, false, 0i64).failed
+  let si1: Bool = str_eq(ingest_search_index_append_tokens("", ["école", " ", "ok"]), "école ok")
+  let d1: Bool = ingest_classify_dup_item("first", false, 1i64, "a", "x", "x").is_exact && ingest_classify_dup_item("keep", false, 1i64, "a", "x", "y").is_conflict
+  let u1: Bool = render_fit_utf8("αβγδε", 0i64, 5i64, "").byte_len() <= 5u64
+  let v0: VerFoldStateF5 = VerFoldStateF5 { has_first: false, first_ok: false, first_state: "", first_pkt: "", first_failure_code: "", first_detail: "", conflict: false, src_mismatch: false }
+  let v1: VerFoldStateF5 = ingest_ver_fold_source_chunk(v0, ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+  let v_ok: Bool = str_eq(ingest_ver_finalize(v1).kind, "digest_mismatch")
+  let dm: (Utf8<0, 32>, Utf8<0, 512>) = ingest_demo_verdict_summary(true, 1024i64, 6i64, 5i64, 4i64, 1i64, 1i64)
+  let sr: (Utf8<0, 32>, Utf8<0, 512>) = ingest_self_report_status_summary("render", 6i64, 5i64, 5i64, 4i64, 1i64, 0i64, 0i64, 1i64)
+  let ds_ok: Bool = str_eq(dm.0, "ok") && str_eq(sr.0, "attention") && str_eq(ingest_demo_verdict_summary(false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64).0, "error")
+  let ev_ok: Bool = ingest_validate_envelope_fields(EnvelopeCheckInF5 { has_schema: true, schema_str_ok: true, schema_eq: true, schema_val: "agent-report/v1", has_project: true, project_str_ok: true, project_non_empty: true, has_status: true, status_str_ok: true, status_val: "ok", has_summary: true, summary_str_ok: true, summary_non_empty: true, has_result: true }).ok && !ingest_check_input_size(101i64, 100i64).ok && str_eq(ingest_classify_read_error(true, false, false), "too_large")
+  r1 && s1 && j1 && si1 && d1 && u1 && v_ok && ds_ok && ev_ok
+end

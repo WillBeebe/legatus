@@ -1,9 +1,14 @@
 package legatus
 
 import (
+	"math"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/WillBeebe/legatus/internal/faricli"
+	"github.com/WillBeebe/legatus/internal/farirepro"
 )
 
 // ExtractReproductionsFromReport inspects a validated agent-report/v1 report and
@@ -68,91 +73,107 @@ func extractFromObject(m map[string]any, base ReproductionRecord, now time.Time)
 	if len(m) == 0 {
 		return ReproductionRecord{}, false
 	}
-	schema := strings.TrimSpace(asString(m["schema"]))
 	proj := strings.ToLower(strings.TrimSpace(base.Project))
-
-	switch schema {
-	case SchemaSpeculumComparison:
+	manifestMap, hasManifest := asMap(m["manifest"])
+	attMap, hasAtt := asMap(m["attestation"])
+	_, hasVerified := asBool(m["verified"])
+	_, hasK := asInt(m["k"])
+	_, hasN := asInt(m["n"])
+	route, err := faricli.TryLegatusExtractRouteKind(faricli.SchemaDispatchInF5{
+		Schema:            fitF5UTF8(strings.TrimSpace(asString(m["schema"])), 128),
+		Project:           fitF5UTF8(proj, 128),
+		HasManifest:       hasManifest,
+		ManifestSchema:    fitF5UTF8(strings.TrimSpace(asString(manifestMap["schema"])), 128),
+		ManifestCapsuleId: fitF5UTF8(asString(manifestMap["capsule_id"]), 128),
+		ManifestTreeSha:   fitF5UTF8(asString(manifestMap["tree_sha256"]), 128),
+		HasVerifiedAtt:    hasVerified && hasAtt,
+		ValidVerdict:      normalizeVerdict(asString(m["verdict"])) != "",
+		HasK:              hasK,
+		HasN:              hasN,
+		HasReqId:          asString(m["request_id"]) != "",
+		HasBuildersOrOps:  m["builders"] != nil || m["distinct_operators"] != nil,
+		HasAttPair:        m["attestation_a"] != nil || m["attestation_b"] != nil,
+		HasCapsuleMeta:    asString(m["capsule_sha256"]) != "" || asString(m["capsule_id"]) != "",
+	})
+	if err != nil {
+		return ReproductionRecord{}, false
+	}
+	switch route {
+	case "comparison":
 		rec := parseComparisonMap(m, base)
 		finalizeReproductionRecord(&rec, now)
 		return rec, true
-	case SchemaSpeculumQuorum:
+	case "quorum":
 		rec := parseQuorumMap(m, base)
 		finalizeReproductionRecord(&rec, now)
 		return rec, true
-	case SchemaSpeculumCapsule:
+	case "capsule":
 		rec := parseCapsuleManifestMap(m, base)
 		finalizeReproductionRecord(&rec, now)
 		return rec, true
-	case SchemaNectereReceipt:
+	case "wrapped_capsule":
+		rec := parseCapsuleManifestMap(manifestMap, base)
+		enrichFromWrapper(m, &rec)
+		finalizeReproductionRecord(&rec, now)
+		return rec, true
+	case "nectere_receipt":
 		rec := parseNectereReceiptMap(m, base)
 		finalizeReproductionRecord(&rec, now)
 		return rec, true
-	case SchemaTestisQuorumResult:
+	case "testis_quorum":
 		rec := parseTestisQuorumMap(m, base)
 		finalizeReproductionRecord(&rec, now)
 		return rec, true
-	case SchemaSpeculumAttestEnv:
-		rec, ok := parseAttestationEnvelopeMap(m, base)
-		if ok {
+	case "attest_env":
+		if rec, ok := parseAttestationEnvelopeMap(m, base); ok {
 			finalizeReproductionRecord(&rec, now)
 			return rec, true
 		}
-	case SchemaSpeculumExecResult:
-		rec, ok := parseExecutionResultMap(m, base)
-		if ok {
+	case "exec_result":
+		if rec, ok := parseExecutionResultMap(m, base); ok {
 			finalizeReproductionRecord(&rec, now)
 			return rec, true
 		}
+	case "single_verify":
+		rec := parseSingleVerifyMap(m, attMap, base)
+		finalizeReproductionRecord(&rec, now)
+		return rec, true
+	case "generic_verdict":
+		rec := parseGenericVerdictMap(m, base)
+		finalizeReproductionRecord(&rec, now)
+		return rec, true
 	}
-
-	// Capsule inspect/verify/disclose CLI result object containing nested "manifest".
-	if manifestMap, ok := asMap(m["manifest"]); ok {
-		if strings.TrimSpace(asString(manifestMap["schema"])) == SchemaSpeculumCapsule ||
-			(asString(manifestMap["capsule_id"]) != "" && asString(manifestMap["tree_sha256"]) != "") {
-			rec := parseCapsuleManifestMap(manifestMap, base)
-			enrichFromWrapper(m, &rec)
-			finalizeReproductionRecord(&rec, now)
-			return rec, true
-		}
-	}
-
-	// Speculum SingleVerificationReport: {verified: bool, attestation: {...}, file_check?, issues?}
-	if _, hasVerified := asBool(m["verified"]); hasVerified {
-		if attMap, ok := asMap(m["attestation"]); ok {
-			rec := parseSingleVerifyMap(m, attMap, base)
-			finalizeReproductionRecord(&rec, now)
-			return rec, true
-		}
-	}
-
-	// Testis QuorumResult or schemaless comparison/quorum payload with valid verdict.
-	if v := normalizeVerdict(asString(m["verdict"])); v != "" {
-		_, hasK := asInt(m["k"])
-		_, hasN := asInt(m["n"])
-		if asString(m["request_id"]) != "" && hasK && hasN {
-			rec := parseTestisQuorumMap(m, base)
-			finalizeReproductionRecord(&rec, now)
-			return rec, true
-		}
-		if hasK && hasN && (m["builders"] != nil || m["distinct_operators"] != nil || proj == "speculum" || proj == "testis" || proj == "nectere") {
-			rec := parseQuorumMap(m, base)
-			finalizeReproductionRecord(&rec, now)
-			return rec, true
-		}
-		if m["attestation_a"] != nil || m["attestation_b"] != nil {
-			rec := parseComparisonMap(m, base)
-			finalizeReproductionRecord(&rec, now)
-			return rec, true
-		}
-		if proj == "speculum" || proj == "testis" || proj == "vestigium" || proj == "nectere" || asString(m["capsule_sha256"]) != "" || asString(m["capsule_id"]) != "" {
-			rec := parseGenericVerdictMap(m, base)
-			finalizeReproductionRecord(&rec, now)
-			return rec, true
-		}
-	}
-
 	return ReproductionRecord{}, false
+}
+
+func toCompStateF5(rec ReproductionRecord) faricli.CompStateF5 {
+	return faricli.CompStateF5{
+		ArtifactName: fitF5UTF8(rec.ArtifactName, 256), ArtifactSha256: fitF5UTF8(rec.ArtifactSHA256, 128),
+		SecondarySha256: fitF5UTF8(rec.SecondarySHA256, 128), SourceRevision: fitF5UTF8(rec.SourceRevision, 256),
+		RecipeDigest: fitF5UTF8(rec.RecipeDigest, 128), Method: fitF5UTF8(rec.Method, 128),
+		MethodPolicySha256: fitF5UTF8(rec.MethodPolicySHA256, 128), TimestampUtc: fitF5UTF8(rec.TimestampUTC, 64),
+		ExpiresAtUtc: fitF5UTF8(rec.ExpiresAtUTC, 64), EnvSummary: fitF5UTF8(rec.EnvironmentSummary, 512),
+	}
+}
+
+func applyCompStateF5(rec *ReproductionRecord, st faricli.CompStateF5) {
+	rec.ArtifactName, rec.ArtifactSHA256, rec.SecondarySHA256 = st.ArtifactName, st.ArtifactSha256, st.SecondarySha256
+	rec.SourceRevision, rec.RecipeDigest = st.SourceRevision, st.RecipeDigest
+	rec.Method, rec.MethodPolicySHA256 = st.Method, st.MethodPolicySha256
+	rec.TimestampUTC, rec.ExpiresAtUTC = st.TimestampUtc, st.ExpiresAtUtc
+	if rec.EnvironmentSummary == "" && st.EnvSummary != "" {
+		rec.EnvironmentSummary = st.EnvSummary
+	}
+}
+
+func attFieldsFromMap(idx int, att map[string]any, iso string) faricli.AttFieldsInF5 {
+	return faricli.AttFieldsInF5{
+		Idx: int64(idx), ArtifactName: fitF5UTF8(asString(att["artifact_name"]), 256),
+		ArtifactSha256: fitF5UTF8(asString(att["artifact_sha256"]), 128), SourceRevision: fitF5UTF8(asString(att["source_revision"]), 256),
+		RecipeDigest: fitF5UTF8(asString(att["recipe_digest"]), 128), Method: fitF5UTF8(asString(att["method"]), 128),
+		MethodPolicySha256: fitF5UTF8(asString(att["method_policy_sha256"]), 128), TimestampUtc: fitF5UTF8(asString(att["timestamp_utc"]), 64),
+		ExpiresAtUtc: fitF5UTF8(asString(att["expires_at_utc"]), 64), IsolationDomain: fitF5UTF8(iso, 128),
+	}
 }
 
 func parseComparisonMap(m map[string]any, base ReproductionRecord) ReproductionRecord {
@@ -174,48 +195,16 @@ func parseComparisonMap(m map[string]any, base ReproductionRecord) ReproductionR
 		rec.Summary = s
 	}
 
-	signers := make(map[string]struct{})
-	ops := make(map[string]struct{})
-	hosts := make(map[string]struct{})
-
+	signers, ops, hosts := make(map[string]struct{}), make(map[string]struct{}), make(map[string]struct{})
+	st := toCompStateF5(rec)
 	attA, _ := asMap(m["attestation_a"])
 	attB, _ := asMap(m["attestation_b"])
 	for idx, att := range []map[string]any{attA, attB} {
 		if att == nil {
 			continue
 		}
-		if rec.ArtifactName == "" {
-			rec.ArtifactName = asString(att["artifact_name"])
-		}
-		sha := asString(att["artifact_sha256"])
-		if idx == 0 && sha != "" {
-			rec.ArtifactSHA256 = sha
-		} else if sha != "" {
-			if rec.ArtifactSHA256 == "" {
-				rec.ArtifactSHA256 = sha
-			} else if sha != rec.ArtifactSHA256 && rec.SecondarySHA256 == "" {
-				rec.SecondarySHA256 = sha
-			}
-		}
-		if rec.SourceRevision == "" {
-			rec.SourceRevision = asString(att["source_revision"])
-		}
-		if rec.RecipeDigest == "" {
-			rec.RecipeDigest = asString(att["recipe_digest"])
-		}
-		if rec.Method == "byte" {
-			if am := asString(att["method"]); am != "" {
-				rec.Method = am
-			}
-		}
-		if rec.MethodPolicySHA256 == "" {
-			rec.MethodPolicySHA256 = asString(att["method_policy_sha256"])
-		}
-		if rec.TimestampUTC == "" {
-			rec.TimestampUTC = asString(att["timestamp_utc"])
-		}
-		if rec.ExpiresAtUTC == "" {
-			rec.ExpiresAtUTC = asString(att["expires_at_utc"])
+		if next, err := faricli.TryLegatusExtractMergeAttIntoComp(st, attFieldsFromMap(idx, att, ""), false); err == nil {
+			st = next
 		}
 		if sid := asString(att["signer_id"]); sid != "" {
 			signers[sid] = struct{}{}
@@ -226,18 +215,17 @@ func parseComparisonMap(m map[string]any, base ReproductionRecord) ReproductionR
 		if host := asString(att["host_id"]); host != "" {
 			hosts[host] = struct{}{}
 		}
+		applyCompStateF5(&rec, st)
 		extractEnvFromAttestation(att, &rec)
+		st = toCompStateF5(rec)
 	}
-
 	if mismatch, ok := asMap(m["signed_mismatch"]); ok {
-		if rec.ArtifactName == "" {
-			rec.ArtifactName = asString(mismatch["artifact_name"])
-		}
-		if a := asString(mismatch["artifact_sha256_a"]); a != "" && rec.ArtifactSHA256 == "" {
-			rec.ArtifactSHA256 = a
-		}
-		if b := asString(mismatch["artifact_sha256_b"]); b != "" && rec.SecondarySHA256 == "" {
-			rec.SecondarySHA256 = b
+		if next, err := faricli.TryLegatusExtractMergeCompMismatch(
+			st, fitF5UTF8(asString(mismatch["artifact_name"]), 256),
+			fitF5UTF8(asString(mismatch["artifact_sha256_a"]), 128), fitF5UTF8(asString(mismatch["artifact_sha256_b"]), 128),
+			fitF5UTF8(asString(mismatch["source_revision"]), 256), fitF5UTF8(asString(mismatch["recipe_digest"]), 128),
+		); err == nil {
+			st = next
 		}
 		if sa := asString(mismatch["signer_a"]); sa != "" {
 			signers[sa] = struct{}{}
@@ -245,35 +233,18 @@ func parseComparisonMap(m map[string]any, base ReproductionRecord) ReproductionR
 		if sb := asString(mismatch["signer_b"]); sb != "" {
 			signers[sb] = struct{}{}
 		}
-		if rec.SourceRevision == "" {
-			rec.SourceRevision = asString(mismatch["source_revision"])
-		}
-		if rec.RecipeDigest == "" {
-			rec.RecipeDigest = asString(mismatch["recipe_digest"])
-		}
 	}
-
+	applyCompStateF5(&rec, st)
 	rec.Signers = sortedKeys(signers)
-	if len(ops) > 0 {
-		rec.DistinctOperators = len(ops)
-	}
-	if len(hosts) > 0 {
-		rec.DistinctHosts = len(hosts)
-	}
-	if ds, ok := asBool(m["distinct_signers"]); ok && ds {
-		if len(rec.Signers) >= 2 {
-			rec.DistinctSigners = len(rec.Signers)
-		} else {
-			rec.DistinctSigners = 2
-		}
-	} else {
-		rec.DistinctSigners = len(rec.Signers)
-	}
-	if dops, ok := asInt(m["distinct_operators"]); ok && dops > rec.DistinctOperators {
-		rec.DistinctOperators = dops
-	}
-	if dhosts, ok := asInt(m["distinct_hosts"]); ok && dhosts > rec.DistinctHosts {
-		rec.DistinctHosts = dhosts
+	dsVal, hasDS := asBool(m["distinct_signers"])
+	dopsVal, hasDops := asInt(m["distinct_operators"])
+	dhostsVal, hasDhosts := asInt(m["distinct_hosts"])
+	if cnts, err := faricli.TryLegatusExtractFinalizeCompCounts(
+		int64(len(rec.Signers)), int64(len(ops)), int64(len(hosts)),
+		hasDS, dsVal, hasDops, int64(dopsVal), hasDhosts, int64(dhostsVal),
+		int64(rec.DistinctOperators), int64(rec.DistinctHosts), false,
+	); err == nil {
+		rec.DistinctSigners, rec.DistinctOperators, rec.DistinctHosts = int(cnts.F0), int(cnts.F1), int(cnts.F2)
 	}
 	extractEnvFromObject(m, &rec)
 	rec.ReasonCodes = mergeStrings(rec.ReasonCodes, extractIssueCodes(m["issues"]))
@@ -326,9 +297,8 @@ func parseQuorumMap(m map[string]any, base ReproductionRecord) ReproductionRecor
 	rec.TimestampUTC = firstNonEmpty(asString(m["evaluated_at_utc"]), asString(m["timestamp_utc"]))
 	rec.ExpiresAtUTC = asString(m["expires_at_utc"])
 
-	signers := make(map[string]struct{})
-	ops := make(map[string]struct{})
-	hosts := make(map[string]struct{})
+	signers, ops, hosts := make(map[string]struct{}), make(map[string]struct{}), make(map[string]struct{})
+	st := toCompStateF5(rec)
 	if builders, ok := m["builders"].([]any); ok {
 		for _, item := range builders {
 			bm, ok := asMap(item)
@@ -341,48 +311,31 @@ func parseQuorumMap(m map[string]any, base ReproductionRecord) ReproductionRecor
 			if host := asString(bm["host_id"]); host != "" {
 				hosts[host] = struct{}{}
 			}
-			if iso := asString(bm["isolation_domain"]); iso != "" && rec.EnvironmentSummary == "" {
-				rec.EnvironmentSummary = "isolation=" + iso
-			}
 			att, _ := asMap(bm["attestation"])
+			if next, err := faricli.TryLegatusExtractMergeAttIntoComp(st, attFieldsFromMap(1, att, asString(bm["isolation_domain"])), true); err == nil {
+				st = next
+			}
+			applyCompStateF5(&rec, st)
 			if att != nil {
-				if rec.ArtifactName == "" {
-					rec.ArtifactName = asString(att["artifact_name"])
-				}
-				sha := asString(att["artifact_sha256"])
-				if sha != "" {
-					if rec.ArtifactSHA256 == "" {
-						rec.ArtifactSHA256 = sha
-					} else if sha != rec.ArtifactSHA256 && rec.SecondarySHA256 == "" {
-						rec.SecondarySHA256 = sha
-					}
-				}
 				if sid := asString(att["signer_id"]); sid != "" {
 					signers[sid] = struct{}{}
 				}
-				if rec.SourceRevision == "" {
-					rec.SourceRevision = asString(att["source_revision"])
-				}
-				if rec.RecipeDigest == "" {
-					rec.RecipeDigest = asString(att["recipe_digest"])
-				}
-				if rec.TimestampUTC == "" {
-					rec.TimestampUTC = asString(att["timestamp_utc"])
-				}
 				extractEnvFromAttestation(att, &rec)
+				st = toCompStateF5(rec)
 			} else if bid := asString(bm["builder_id"]); bid != "" {
 				signers[bid] = struct{}{}
 			}
 			rec.ReasonCodes = mergeStrings(rec.ReasonCodes, extractIssueCodes(bm["issues"]))
 		}
 	}
+	applyCompStateF5(&rec, st)
 	rec.Signers = sortedKeys(signers)
-	rec.DistinctSigners = len(rec.Signers)
-	if rec.DistinctOperators == 0 && len(ops) > 0 {
-		rec.DistinctOperators = len(ops)
-	}
-	if rec.DistinctHosts == 0 && len(hosts) > 0 {
-		rec.DistinctHosts = len(hosts)
+	if cnts, err := faricli.TryLegatusExtractFinalizeCompCounts(
+		int64(len(rec.Signers)), int64(len(ops)), int64(len(hosts)),
+		false, false, false, 0, false, 0,
+		int64(rec.DistinctOperators), int64(rec.DistinctHosts), true,
+	); err == nil {
+		rec.DistinctSigners, rec.DistinctOperators, rec.DistinctHosts = int(cnts.F0), int(cnts.F1), int(cnts.F2)
 	}
 	extractEnvFromObject(m, &rec)
 	rec.ReasonCodes = mergeStrings(rec.ReasonCodes, extractIssueCodes(m["issues"]))
@@ -413,27 +366,33 @@ func parseCapsuleManifestMap(m map[string]any, base ReproductionRecord) Reproduc
 
 	if entries, ok := m["entries"].([]any); ok {
 		rec.EntryCount = len(entries)
-		for _, item := range entries {
-			em, ok := asMap(item)
-			if !ok {
-				continue
+		var curRed, curEnc int64
+		curArt := fitF5UTF8(rec.ArtifactName, 512)
+		curSha := fitF5UTF8(rec.ArtifactSHA256, 128)
+		for start := 0; start < len(entries); start += 512 {
+			end := start + 512
+			if end > len(entries) {
+				end = len(entries)
 			}
-			p := asString(em["path"])
-			if b, ok := asBool(em["redacted"]); ok && b {
-				rec.RedactedCount++
-			}
-			if b, ok := asBool(em["encrypted"]); ok && b {
-				rec.EncryptedCount++
-			}
-			if strings.HasPrefix(p, "artifacts/") {
-				if rec.ArtifactName == "" {
-					rec.ArtifactName = strings.TrimPrefix(p, "artifacts/")
+			rawE := make([]faricli.CapsuleEntryRawF5, 0, end-start)
+			for _, item := range entries[start:end] {
+				if em, ok := asMap(item); ok {
+					rb, _ := asBool(em["redacted"])
+					eb, _ := asBool(em["encrypted"])
+					rawE = append(rawE, faricli.CapsuleEntryRawF5{
+						Path: fitF5UTF8(asString(em["path"]), 512), Sha256: fitF5UTF8(asString(em["sha256"]), 128),
+						Redacted: rb, Encrypted: eb,
+					})
 				}
-				if rec.ArtifactSHA256 == "" {
-					rec.ArtifactSHA256 = asString(em["sha256"])
-				}
+			}
+			if st, err := faricli.TryLegatusExtractCapsuleEntriesStats(rawE, curRed, curEnc, curArt, curSha); err == nil {
+				curRed, curEnc, curArt, curSha = st.RedactedCount, st.EncryptedCount, st.ArtifactName, st.ArtifactSha256
 			}
 		}
+		rec.RedactedCount = int(curRed)
+		rec.EncryptedCount = int(curEnc)
+		rec.ArtifactName = curArt
+		rec.ArtifactSHA256 = curSha
 	}
 	extractEnvFromObject(m, &rec)
 	return rec
@@ -441,14 +400,22 @@ func parseCapsuleManifestMap(m map[string]any, base ReproductionRecord) Reproduc
 
 func parseTestisQuorumMap(m map[string]any, base ReproductionRecord) ReproductionRecord {
 	rec := base
-	rec.ReportKind = SchemaTestisQuorumResult
-	if rec.Project == "" {
-		rec.Project = "testis"
+	if tq, err := faricli.TryLegatusExtractNormalizeTestisQuorum(faricli.TestisQuorumInF5{
+		Project: fitF5UTF8(rec.Project, 128), RawVerdict: fitF5UTF8(asString(m["verdict"]), 64),
+		CurVerdict: fitF5UTF8(rec.Verdict, 64), RawMethod: fitF5UTF8(asString(m["method"]), 128),
+		ArtifactName: fitF5UTF8(asString(m["artifact_name"]), 256), RequestId: fitF5UTF8(asString(m["request_id"]), 256),
+		AgreedArtifactSha: fitF5UTF8(asString(m["agreed_artifact_sha256"]), 128), OwnerSha: fitF5UTF8(asString(m["owner_sha256"]), 128),
+	}); err == nil {
+		rec.ReportKind = tq.ReportKind
+		rec.Project = tq.Project
+		rec.Verdict = tq.Verdict
+		rec.Method = tq.Method
+		rec.ArtifactName = tq.ArtifactName
+		rec.ArtifactSHA256 = tq.ArtifactSha256
+		if tq.SecondarySha256 != "" {
+			rec.SecondarySHA256 = tq.SecondarySha256
+		}
 	}
-	if v := normalizeVerdict(asString(m["verdict"])); v != "" {
-		rec.Verdict = v
-	}
-	rec.Method = firstNonEmpty(asString(m["method"]), "byte")
 	rec.MethodPolicySHA256 = asString(m["method_policy_sha256"])
 	if k, ok := asInt(m["k"]); ok {
 		rec.QuorumK = k
@@ -467,11 +434,6 @@ func parseTestisQuorumMap(m map[string]any, base ReproductionRecord) Reproductio
 	}
 	if dhosts, ok := asInt(m["distinct_hosts"]); ok {
 		rec.DistinctHosts = dhosts
-	}
-	rec.ArtifactName = firstNonEmpty(asString(m["artifact_name"]), asString(m["request_id"]))
-	rec.ArtifactSHA256 = firstNonEmpty(asString(m["agreed_artifact_sha256"]), asString(m["owner_sha256"]))
-	if ownerSHA := asString(m["owner_sha256"]); ownerSHA != "" && rec.ArtifactSHA256 != "" && ownerSHA != rec.ArtifactSHA256 {
-		rec.SecondarySHA256 = ownerSHA
 	}
 	rec.SourceRevision = asString(m["source_revision"])
 	rec.RecipeDigest = asString(m["recipe_digest"])
@@ -492,21 +454,35 @@ func parseTestisQuorumMap(m map[string]any, base ReproductionRecord) Reproductio
 
 func parseNectereReceiptMap(m map[string]any, base ReproductionRecord) ReproductionRecord {
 	rec := base
-	rec.ReportKind = SchemaNectereReceipt
-	if rec.Project == "" {
-		rec.Project = "nectere"
+	var polMethod, polPolicySHA string
+	if pol, ok := asMap(m["policy"]); ok {
+		polMethod = asString(pol["method"])
+		polPolicySHA = asString(pol["method_policy_sha256"])
+		if q, ok := asMap(pol["quorum"]); ok {
+			applyQuorumPolicyMap(q, &rec)
+		}
 	}
-	if v := normalizeVerdict(asString(m["verdict"])); v != "" {
-		rec.Verdict = v
+	if nr, err := faricli.TryLegatusExtractNormalizeNectereReceipt(faricli.NectereReceiptInF5{
+		Project: fitF5UTF8(rec.Project, 128), RawVerdict: fitF5UTF8(asString(m["verdict"]), 64),
+		CurVerdict: fitF5UTF8(rec.Verdict, 64), RawMethod: fitF5UTF8(asString(m["method"]), 128),
+		RawPolicySha: fitF5UTF8(asString(m["method_policy_sha256"]), 128),
+		PolMethod: fitF5UTF8(polMethod, 128), PolPolicySha: fitF5UTF8(polPolicySHA, 128),
+		ArtifactName: fitF5UTF8(asString(m["artifact_name"]), 256), Target: fitF5UTF8(asString(m["target"]), 256), TaskName: fitF5UTF8(asString(m["task_name"]), 256),
+		AgreedSha: fitF5UTF8(asString(m["agreed_artifact_sha256"]), 128), ArtifactSha: fitF5UTF8(asString(m["artifact_sha256"]), 128), Digest: fitF5UTF8(asString(m["digest"]), 128),
+		EvalUtc: fitF5UTF8(asString(m["evaluated_at_utc"]), 64), TsUtc: fitF5UTF8(asString(m["timestamp_utc"]), 64), CreatedUtc: fitF5UTF8(asString(m["created_at_utc"]), 64),
+	}); err == nil {
+		rec.ReportKind = nr.ReportKind
+		rec.Project = nr.Project
+		rec.Verdict = nr.Verdict
+		rec.Method = nr.Method
+		rec.MethodPolicySHA256 = nr.MethodPolicySha256
+		rec.ArtifactName = nr.ArtifactName
+		rec.ArtifactSHA256 = nr.ArtifactSha256
+		rec.TimestampUTC = nr.TimestampUtc
 	}
-	rec.Method = firstNonEmpty(asString(m["method"]), "byte")
-	rec.MethodPolicySHA256 = asString(m["method_policy_sha256"])
 	rec.CapsuleSHA256 = asString(m["capsule_sha256"])
-	rec.ArtifactName = firstNonEmpty(asString(m["artifact_name"]), asString(m["target"]), asString(m["task_name"]))
-	rec.ArtifactSHA256 = firstNonEmpty(asString(m["agreed_artifact_sha256"]), asString(m["artifact_sha256"]), asString(m["digest"]))
 	rec.SourceRevision = asString(m["source_revision"])
 	rec.RecipeDigest = asString(m["recipe_digest"])
-	rec.TimestampUTC = firstNonEmpty(asString(m["evaluated_at_utc"]), asString(m["timestamp_utc"]), asString(m["created_at_utc"]))
 	if dops, ok := asInt(m["distinct_operators"]); ok {
 		rec.DistinctOperators = dops
 	}
@@ -515,17 +491,6 @@ func parseNectereReceiptMap(m map[string]any, base ReproductionRecord) Reproduct
 	}
 	if ac, ok := asInt(m["agreeing_count"]); ok {
 		rec.AgreeingCount = ac
-	}
-	if pol, ok := asMap(m["policy"]); ok {
-		if rec.Method == "byte" && asString(pol["method"]) != "" {
-			rec.Method = asString(pol["method"])
-		}
-		if rec.MethodPolicySHA256 == "" {
-			rec.MethodPolicySHA256 = asString(pol["method_policy_sha256"])
-		}
-		if q, ok := asMap(pol["quorum"]); ok {
-			applyQuorumPolicyMap(q, &rec)
-		}
 	}
 	if res, ok := asMap(m["result"]); ok {
 		enrichFromWrapper(res, &rec)
@@ -544,36 +509,32 @@ func parseNectereReceiptMap(m map[string]any, base ReproductionRecord) Reproduct
 
 func parseSingleVerifyMap(m map[string]any, att map[string]any, base ReproductionRecord) ReproductionRecord {
 	rec := base
-	rec.ReportKind = "speculum/verify"
-	if rec.Project == "" {
-		rec.Project = "speculum"
-	}
 	verified, _ := asBool(m["verified"])
 	rec.ReasonCodes = mergeStrings(rec.ReasonCodes, extractIssueCodes(m["issues"]))
-	if v := normalizeVerdict(asString(m["verdict"])); v != "" {
-		rec.Verdict = v
-	} else if verified {
-		rec.Verdict = VerdictReproduced
-	} else {
-		rec.Verdict = inferVerdictFromReasons(rec.ReasonCodes, VerdictUnverifiable)
+	if sv, err := faricli.TryLegatusExtractNormalizeSingleVerify(faricli.SingleVerifyInF5{
+		Project: fitF5UTF8(rec.Project, 128), RawVerdict: fitF5UTF8(asString(m["verdict"]), 64),
+		Verified: verified, InferredVerdict: fitF5UTF8(inferVerdictFromReasons(rec.ReasonCodes, VerdictUnverifiable), 64),
+		AttMethod: fitF5UTF8(asString(att["method"]), 128), TopMethod: fitF5UTF8(asString(m["method"]), 128),
+		AttPolicySha: fitF5UTF8(asString(att["method_policy_sha256"]), 128), TopPolicySha: fitF5UTF8(asString(m["method_policy_sha256"]), 128),
+		SignerId: fitF5UTF8(asString(att["signer_id"]), 128), OperatorId: fitF5UTF8(asString(att["operator_id"]), 128), HostId: fitF5UTF8(asString(att["host_id"]), 128),
+	}); err == nil {
+		rec.ReportKind = sv.ReportKind
+		rec.Project = sv.Project
+		rec.Verdict = sv.Verdict
+		rec.Method = sv.Method
+		rec.MethodPolicySHA256 = sv.MethodPolicySha256
+		rec.DistinctSigners = int(sv.DistinctSigners)
+		rec.DistinctOperators = int(sv.DistinctOperators)
+		rec.DistinctHosts = int(sv.DistinctHosts)
 	}
 	rec.ArtifactName = asString(att["artifact_name"])
 	rec.ArtifactSHA256 = asString(att["artifact_sha256"])
 	rec.SourceRevision = asString(att["source_revision"])
 	rec.RecipeDigest = asString(att["recipe_digest"])
-	rec.Method = firstNonEmpty(asString(att["method"]), asString(m["method"]), "byte")
-	rec.MethodPolicySHA256 = firstNonEmpty(asString(att["method_policy_sha256"]), asString(m["method_policy_sha256"]))
 	rec.TimestampUTC = asString(att["timestamp_utc"])
 	rec.ExpiresAtUTC = asString(att["expires_at_utc"])
 	if sid := asString(att["signer_id"]); sid != "" {
 		rec.Signers = []string{sid}
-		rec.DistinctSigners = 1
-	}
-	if asString(att["operator_id"]) != "" {
-		rec.DistinctOperators = 1
-	}
-	if asString(att["host_id"]) != "" {
-		rec.DistinctHosts = 1
 	}
 	extractEnvFromAttestation(att, &rec)
 	return rec
@@ -635,22 +596,33 @@ func parseExecutionResultMap(m map[string]any, base ReproductionRecord) (Reprodu
 
 func parseGenericVerdictMap(m map[string]any, base ReproductionRecord) ReproductionRecord {
 	rec := base
-	rec.ReportKind = firstNonEmpty(asString(m["schema"]), "speculum/report")
-	rec.Verdict = normalizeVerdict(asString(m["verdict"]))
-	rec.ArtifactName = firstNonEmpty(asString(m["artifact_name"]), asString(m["artifact"]), asString(m["target"]), asString(m["capsule_id"]))
-	rec.ArtifactSHA256 = firstNonEmpty(asString(m["agreed_artifact_sha256"]), asString(m["artifact_sha256"]), asString(m["expected_sha256"]))
-	rec.SecondarySHA256 = asString(m["observed_sha256"])
-	if rec.SecondarySHA256 == rec.ArtifactSHA256 {
-		rec.SecondarySHA256 = ""
+	gv, err := faricli.TryLegatusExtractNormalizeGeneric(faricli.GenericVerdictInF5{
+		Schema:             fitF5UTF8(asString(m["schema"]), 128),
+		ArtifactName:       fitF5UTF8(asString(m["artifact_name"]), 256),
+		Artifact:           fitF5UTF8(asString(m["artifact"]), 256),
+		Target:             fitF5UTF8(asString(m["target"]), 256),
+		CapsuleId:          fitF5UTF8(asString(m["capsule_id"]), 256),
+		AgreedSha:          fitF5UTF8(asString(m["agreed_artifact_sha256"]), 128),
+		ArtifactSha:        fitF5UTF8(asString(m["artifact_sha256"]), 128),
+		ExpectedSha:        fitF5UTF8(asString(m["expected_sha256"]), 128),
+		ObservedSha:        fitF5UTF8(asString(m["observed_sha256"]), 128),
+		Method:             fitF5UTF8(asString(m["method"]), 128),
+		VerificationMethod: fitF5UTF8(asString(m["verification_method"]), 128),
+		EvalUtc:            fitF5UTF8(asString(m["evaluated_at_utc"]), 64),
+		TsUtc:              fitF5UTF8(asString(m["timestamp_utc"]), 64),
+		CreatedUtc:         fitF5UTF8(asString(m["created_at_utc"]), 64),
+		DisclosureMode:     fitF5UTF8(asString(m["disclosure_mode"]), 64),
+	})
+	if err == nil {
+		rec.ReportKind, rec.ArtifactName, rec.ArtifactSHA256 = gv.ReportKind, gv.ArtifactName, gv.ArtifactSha256
+		rec.SecondarySHA256, rec.Method, rec.TimestampUTC, rec.DisclosureMode = gv.SecondarySha256, gv.Method, gv.TimestampUtc, gv.DisclosureMode
 	}
+	rec.Verdict = normalizeVerdict(asString(m["verdict"]))
 	rec.SourceRevision = asString(m["source_revision"])
 	rec.RecipeDigest = asString(m["recipe_digest"])
-	rec.Method = firstNonEmpty(asString(m["method"]), asString(m["verification_method"]), "byte")
 	rec.MethodPolicySHA256 = asString(m["method_policy_sha256"])
 	rec.CapsuleSHA256 = asString(m["capsule_sha256"])
 	rec.CapsuleID = asString(m["capsule_id"])
-	rec.DisclosureMode = strings.ToLower(strings.TrimSpace(asString(m["disclosure_mode"])))
-	rec.TimestampUTC = firstNonEmpty(asString(m["evaluated_at_utc"]), asString(m["timestamp_utc"]), asString(m["created_at_utc"]))
 	rec.ExpiresAtUTC = asString(m["expires_at_utc"])
 	if k, ok := asInt(m["k"]); ok {
 		rec.QuorumK = k
@@ -680,81 +652,80 @@ func parseGenericVerdictMap(m map[string]any, base ReproductionRecord) Reproduct
 }
 
 func extractLegacySpeculum(m map[string]any, base ReproductionRecord, status Status, now time.Time) (ReproductionRecord, bool) {
-	artifact := firstNonEmpty(asString(m["artifact"]), asString(m["artifact_name"]))
-	exp := asString(m["expected_sha256"])
-	obs := asString(m["observed_sha256"])
 	reproBool, hasRepro := asBool(m["reproducible"])
-	if artifact == "" && exp == "" && obs == "" && !hasRepro {
+	out, err := faricli.TryLegatusExtractLegacySpeculum(faricli.LegacySpeculumInF5{
+		ArtifactName:   fitF5UTF8(firstNonEmpty(asString(m["artifact"]), asString(m["artifact_name"])), 256),
+		ExpectedSha256: fitF5UTF8(asString(m["expected_sha256"]), 128),
+		ObservedSha256: fitF5UTF8(asString(m["observed_sha256"]), 128),
+		HasRepro:       hasRepro,
+		ReproBool:      reproBool,
+		Method:         fitF5UTF8(asString(m["method"]), 128),
+		SourceRevision: fitF5UTF8(asString(m["source_revision"]), 256),
+		RecipeDigest:   fitF5UTF8(asString(m["recipe_digest"]), 128),
+		TimestampUtc:   fitF5UTF8(asString(m["timestamp_utc"]), 64),
+		ReportStatus:   fitF5UTF8(string(status), 32),
+	})
+	if err != nil || !out.Matched {
 		return ReproductionRecord{}, false
 	}
 	rec := base
 	rec.ReportKind = "speculum/legacy"
-	rec.ArtifactName = artifact
-	rec.ArtifactSHA256 = firstNonEmpty(exp, obs)
-	if exp != "" && obs != "" && exp != obs {
-		rec.SecondarySHA256 = obs
-	}
-	rec.Method = firstNonEmpty(asString(m["method"]), "byte")
+	rec.ArtifactName, rec.ArtifactSHA256, rec.SecondarySHA256 = out.ArtifactName, out.ArtifactSha256, out.SecondarySha256
+	rec.Method, rec.Verdict = out.Method, out.Verdict
 	rec.SourceRevision = asString(m["source_revision"])
 	rec.RecipeDigest = asString(m["recipe_digest"])
 	rec.TimestampUTC = asString(m["timestamp_utc"])
-	switch {
-	case hasRepro && reproBool:
-		rec.Verdict = VerdictReproduced
-	case exp != "" && obs != "" && exp != obs:
-		rec.Verdict = VerdictSignedMismatch
-	case hasRepro && !reproBool:
-		rec.Verdict = VerdictSignedMismatch
-	case status == StatusOK:
-		rec.Verdict = VerdictReproduced
-	case status == StatusAttention:
-		rec.Verdict = VerdictSignedMismatch
-	default:
-		rec.Verdict = VerdictUnverifiable
-	}
 	extractEnvFromObject(m, &rec)
 	finalizeReproductionRecord(&rec, now)
 	return rec, true
 }
 
 func enrichFromWrapper(wrapper map[string]any, rec *ReproductionRecord) {
-	if cs := asString(wrapper["capsule_sha256"]); cs != "" && rec.CapsuleSHA256 == "" {
-		rec.CapsuleSHA256 = cs
-	}
-	if dm := strings.ToLower(strings.TrimSpace(asString(wrapper["disclosure_mode"]))); dm != "" && rec.DisclosureMode == "" {
-		rec.DisclosureMode = dm
-	}
-	if rc, ok := asInt(wrapper["redacted_count"]); ok && rc > rec.RedactedCount {
-		rec.RedactedCount = rc
-	}
-	if ec, ok := asInt(wrapper["encrypted_count"]); ok && ec > rec.EncryptedCount {
-		rec.EncryptedCount = ec
-	}
+	rcVal, hasRC := asInt(wrapper["redacted_count"])
+	ecVal, hasEC := asInt(wrapper["encrypted_count"])
+	var redMode string
+	var entryModes []string
 	if red, ok := asMap(wrapper["redactions"]); ok {
-		if pm := asString(red["mode"]); pm != "" && rec.DisclosurePolicyMode == "" {
-			rec.DisclosurePolicyMode = pm
-		}
+		redMode = asString(red["mode"])
 		if entries, ok := red["entries"].([]any); ok {
-			var rCount, eCount int
 			for _, item := range entries {
-				em, ok := asMap(item)
-				if !ok {
-					continue
+				if em, ok := asMap(item); ok {
+					entryModes = append(entryModes, fitF5UTF8(asString(em["mode"]), 64))
 				}
-				switch strings.ToLower(strings.TrimSpace(asString(em["mode"]))) {
-				case "redacted":
-					rCount++
-				case "encrypted":
-					eCount++
-				}
-			}
-			if rCount > rec.RedactedCount {
-				rec.RedactedCount = rCount
-			}
-			if eCount > rec.EncryptedCount {
-				rec.EncryptedCount = eCount
 			}
 		}
+	}
+	var entryRed, entryEnc int64
+	for start := 0; start < len(entryModes); start += 256 {
+		end := start + 256
+		if end > len(entryModes) {
+			end = len(entryModes)
+		}
+		if cnts, err := faricli.TryLegatusExtractCountRedactionModes(entryModes[start:end], entryRed, entryEnc); err == nil {
+			entryRed, entryEnc = cnts.F0, cnts.F1
+		}
+	}
+	if wOut, err := faricli.TryLegatusExtractEnrichWrapper(faricli.WrapperEnrichInF5{
+		WrapperCapsuleSha:   fitF5UTF8(asString(wrapper["capsule_sha256"]), 128),
+		WrapperDisclosure:   fitF5UTF8(asString(wrapper["disclosure_mode"]), 64),
+		HasRedactedCount:    hasRC,
+		WrapperRedacted:     int64(rcVal),
+		HasEncryptedCount:   hasEC,
+		WrapperEncrypted:    int64(ecVal),
+		RedactionsMode:      fitF5UTF8(redMode, 64),
+		EntryRedactedCnt:    entryRed,
+		EntryEncryptedCnt:   entryEnc,
+		CurCapsuleSha:       fitF5UTF8(rec.CapsuleSHA256, 128),
+		CurDisclosure:       fitF5UTF8(rec.DisclosureMode, 64),
+		CurDisclosurePolicy: fitF5UTF8(rec.DisclosurePolicyMode, 64),
+		CurRedacted:         int64(rec.RedactedCount),
+		CurEncrypted:        int64(rec.EncryptedCount),
+	}); err == nil {
+		rec.CapsuleSHA256 = wOut.CapsuleSha256
+		rec.DisclosureMode = wOut.DisclosureMode
+		rec.DisclosurePolicyMode = wOut.DisclosurePolicyMode
+		rec.RedactedCount = int(wOut.RedactedCount)
+		rec.EncryptedCount = int(wOut.EncryptedCount)
 	}
 	if seal, ok := asMap(wrapper["seal"]); ok {
 		if v, ok := asBool(seal["verified"]); ok && v {
@@ -815,23 +786,24 @@ func enrichFromWrapper(wrapper map[string]any, rec *ReproductionRecord) {
 }
 
 func applyQuorumPolicyMap(q map[string]any, rec *ReproductionRecord) {
-	if k, ok := asInt(q["k"]); ok && rec.QuorumK == 0 {
-		rec.QuorumK = k
-	}
-	if n, ok := asInt(q["n"]); ok && rec.QuorumN == 0 {
-		rec.QuorumN = n
-	}
-	if mops, ok := asInt(q["min_distinct_operators"]); ok && rec.MinDistinctOperators == 0 {
-		rec.MinDistinctOperators = mops
-	}
-	if mhosts, ok := asInt(q["min_distinct_hosts"]); ok && rec.MinDistinctHosts == 0 {
-		rec.MinDistinctHosts = mhosts
+	pk, hasK := asInt(q["k"])
+	pn, hasN := asInt(q["n"])
+	po, hasO := asInt(q["min_distinct_operators"])
+	ph, hasH := asInt(q["min_distinct_hosts"])
+	if out, err := faricli.TryLegatusExtractApplyPolicies(faricli.PolicyMergeInF5{
+		CurK: int64(rec.QuorumK), CurN: int64(rec.QuorumN), CurMinOps: int64(rec.MinDistinctOperators), CurMinHosts: int64(rec.MinDistinctHosts),
+		CurMethod: fitF5UTF8(rec.Method, 128), HasPolK: hasK, PolK: int64(pk), HasPolN: hasN, PolN: int64(pn),
+		HasPolMinOps: hasO, PolMinOps: int64(po), HasPolMinHosts: hasH, PolMinHosts: int64(ph),
+	}); err == nil {
+		rec.QuorumK, rec.QuorumN, rec.MinDistinctOperators, rec.MinDistinctHosts = int(out.QuorumK), int(out.QuorumN), int(out.MinOps), int(out.MinHosts)
 	}
 }
 
 func applyMethodPolicyMap(mp map[string]any, rec *ReproductionRecord) {
-	if m := asString(mp["method"]); m != "" && (rec.Method == "" || rec.Method == "byte") {
-		rec.Method = m
+	if out, err := faricli.TryLegatusExtractApplyPolicies(faricli.PolicyMergeInF5{
+		CurMethod: fitF5UTF8(rec.Method, 128), PolMethod: fitF5UTF8(asString(mp["method"]), 128),
+	}); err == nil {
+		rec.Method = out.Method
 	}
 	if env, ok := asMap(mp["environment"]); ok {
 		extractEnvMap(env, rec)
@@ -839,214 +811,121 @@ func applyMethodPolicyMap(mp map[string]any, rec *ReproductionRecord) {
 }
 
 func mergeRecordMissing(dst *ReproductionRecord, src ReproductionRecord) {
-	if dst.ArtifactName == "" {
-		dst.ArtifactName = src.ArtifactName
+	combinedSigners := mergeStrings(dst.Signers, src.Signers)
+	plan, err := farirepro.TryReproPlanMergeMissing(farirepro.MergeMetaInF5{
+		DstHasArtName: dst.ArtifactName != "", SrcHasArtName: src.ArtifactName != "",
+		DstHasArtSha: dst.ArtifactSHA256 != "", SrcHasArtSha: src.ArtifactSHA256 != "",
+		DstHasSecSha: dst.SecondarySHA256 != "", SrcHasSecSha: src.SecondarySHA256 != "", SrcSecEqDstArt: src.SecondarySHA256 == dst.ArtifactSHA256,
+		DstHasSrcRev: dst.SourceRevision != "", SrcHasSrcRev: src.SourceRevision != "",
+		DstHasRecipe: dst.RecipeDigest != "", SrcHasRecipe: src.RecipeDigest != "",
+		DstMethod: fitF5UTF8(dst.Method, 128), SrcMethod: fitF5UTF8(src.Method, 128),
+		DstHasPolSha: dst.MethodPolicySHA256 != "", SrcHasPolSha: src.MethodPolicySHA256 != "",
+		DstQuorumK: int64(dst.QuorumK), SrcQuorumK: int64(src.QuorumK), DstQuorumN: int64(dst.QuorumN), SrcQuorumN: int64(src.QuorumN),
+		DstValidCount: int64(dst.ValidCount), SrcValidCount: int64(src.ValidCount), DstAgreeingCount: int64(dst.AgreeingCount), SrcAgreeingCount: int64(src.AgreeingCount),
+		DstDistinctOps: int64(dst.DistinctOperators), SrcDistinctOps: int64(src.DistinctOperators), DstDistinctHosts: int64(dst.DistinctHosts), SrcDistinctHosts: int64(src.DistinctHosts),
+		DstMinOps: int64(dst.MinDistinctOperators), SrcMinOps: int64(src.MinDistinctOperators), DstMinHosts: int64(dst.MinDistinctHosts), SrcMinHosts: int64(src.MinDistinctHosts),
+		DstDistinctSigners: int64(dst.DistinctSigners), SrcDistinctSigners: int64(src.DistinctSigners), CombinedSignersLen: int64(len(combinedSigners)),
+		DstHasTs: dst.TimestampUTC != "", SrcHasTs: src.TimestampUTC != "", DstHasExp: dst.ExpiresAtUTC != "", SrcHasExp: src.ExpiresAtUTC != "",
+		DstHasEnvDig: dst.EnvironmentDigest != "", SrcHasEnvDig: src.EnvironmentDigest != "",
+		DstEnvSumReplaceable: dst.EnvironmentSummary == "" || strings.HasPrefix(dst.EnvironmentSummary, "isolation="), SrcHasEnvSum: src.EnvironmentSummary != "",
+		DstHasSummary: dst.Summary != "", SrcHasSummary: src.Summary != "",
+	})
+	if err != nil {
+		panic(err)
 	}
-	if dst.ArtifactSHA256 == "" {
-		dst.ArtifactSHA256 = src.ArtifactSHA256
-	}
-	if dst.SecondarySHA256 == "" && src.SecondarySHA256 != "" && src.SecondarySHA256 != dst.ArtifactSHA256 {
-		dst.SecondarySHA256 = src.SecondarySHA256
-	}
-	if dst.SourceRevision == "" {
-		dst.SourceRevision = src.SourceRevision
-	}
-	if dst.RecipeDigest == "" {
-		dst.RecipeDigest = src.RecipeDigest
-	}
-	if dst.Method == "" || (dst.Method == "byte" && src.Method != "" && src.Method != "byte") {
-		dst.Method = src.Method
-	}
-	if dst.MethodPolicySHA256 == "" {
-		dst.MethodPolicySHA256 = src.MethodPolicySHA256
-	}
-	if dst.QuorumK == 0 {
-		dst.QuorumK = src.QuorumK
-	}
-	if dst.QuorumN == 0 {
-		dst.QuorumN = src.QuorumN
-	}
-	if dst.ValidCount == 0 {
-		dst.ValidCount = src.ValidCount
-	}
-	if dst.AgreeingCount == 0 {
-		dst.AgreeingCount = src.AgreeingCount
-	}
-	if dst.DistinctOperators == 0 {
-		dst.DistinctOperators = src.DistinctOperators
-	}
-	if dst.DistinctHosts == 0 {
-		dst.DistinctHosts = src.DistinctHosts
-	}
-	if dst.MinDistinctOperators == 0 {
-		dst.MinDistinctOperators = src.MinDistinctOperators
-	}
-	if dst.MinDistinctHosts == 0 {
-		dst.MinDistinctHosts = src.MinDistinctHosts
-	}
-	if dst.DistinctSigners == 0 {
-		dst.DistinctSigners = src.DistinctSigners
-	}
-	if dst.TimestampUTC == "" {
-		dst.TimestampUTC = src.TimestampUTC
-	}
-	if dst.ExpiresAtUTC == "" {
-		dst.ExpiresAtUTC = src.ExpiresAtUTC
-	}
-	if dst.EnvironmentDigest == "" {
-		dst.EnvironmentDigest = src.EnvironmentDigest
-	}
-	if dst.EnvironmentSummary == "" || strings.HasPrefix(dst.EnvironmentSummary, "isolation=") {
-		if src.EnvironmentSummary != "" {
-			dst.EnvironmentSummary = src.EnvironmentSummary
-		}
-	}
-	if dst.Summary == "" {
-		dst.Summary = src.Summary
-	}
-	dst.Signers = uniqueSorted(append(dst.Signers, src.Signers...))
-	if len(dst.Signers) > dst.DistinctSigners {
-		dst.DistinctSigners = len(dst.Signers)
-	}
+	if plan.TakeArtName { dst.ArtifactName = src.ArtifactName }
+	if plan.TakeArtSha { dst.ArtifactSHA256 = src.ArtifactSHA256 }
+	if plan.TakeSecSha { dst.SecondarySHA256 = src.SecondarySHA256 }
+	if plan.TakeSrcRev { dst.SourceRevision = src.SourceRevision }
+	if plan.TakeRecipe { dst.RecipeDigest = src.RecipeDigest }
+	if plan.TakeMethod { dst.Method = src.Method }
+	if plan.TakePolSha { dst.MethodPolicySHA256 = src.MethodPolicySHA256 }
+	if plan.TakeTs { dst.TimestampUTC = src.TimestampUTC }
+	if plan.TakeExp { dst.ExpiresAtUTC = src.ExpiresAtUTC }
+	if plan.TakeEnvDig { dst.EnvironmentDigest = src.EnvironmentDigest }
+	if plan.TakeEnvSum { dst.EnvironmentSummary = src.EnvironmentSummary }
+	if plan.TakeSummary { dst.Summary = src.Summary }
+	dst.QuorumK, dst.QuorumN = int(plan.QuorumK), int(plan.QuorumN)
+	dst.ValidCount, dst.AgreeingCount = int(plan.ValidCount), int(plan.AgreeingCount)
+	dst.DistinctOperators, dst.DistinctHosts = int(plan.DistinctOps), int(plan.DistinctHosts)
+	dst.MinDistinctOperators, dst.MinDistinctHosts = int(plan.MinOps), int(plan.MinHosts)
+	dst.DistinctSigners, dst.Signers = int(plan.DistinctSigners), combinedSigners
 	dst.ReasonCodes = mergeStrings(dst.ReasonCodes, src.ReasonCodes)
 }
 
 func finalizeReproductionRecord(rec *ReproductionRecord, now time.Time) {
-	if !IsValidReproductionVerdict(rec.Verdict) {
-		rec.Verdict = VerdictUnverifiable
+	hasNow := !now.IsZero()
+	nowSec, nowNsec := int64(0), int64(0)
+	if hasNow {
+		u := now.UTC()
+		nowSec, nowNsec = u.Unix(), int64(u.Nanosecond())
 	}
-	// Fail closed on expired timestamp when not already revoked.
-	if rec.ExpiresAtUTC != "" && !now.IsZero() && rec.Verdict != VerdictRevoked {
-		if exp, ok := parseRFC3339Time(rec.ExpiresAtUTC); ok && !now.UTC().Before(exp.UTC()) {
-			if rec.Verdict != VerdictExpired {
-				rec.Verdict = VerdictExpired
-			}
-			rec.ReasonCodes = mergeStrings(rec.ReasonCodes, []string{"expired"})
-		}
-	}
-	if rec.SealSignerID != "" {
-		rec.Signers = uniqueSorted(append(rec.Signers, rec.SealSignerID))
-	} else if len(rec.Signers) > 0 {
-		rec.Signers = uniqueSorted(rec.Signers)
-	}
-	if len(rec.Signers) > rec.DistinctSigners {
-		rec.DistinctSigners = len(rec.Signers)
-	}
+	rec.Signers = uniqueSorted(rec.Signers)
 	rec.ReasonCodes = uniqueSorted(rec.ReasonCodes)
-	rec.IndependenceStatus = computeIndependenceStatus(*rec)
+	out, err := farirepro.TryReproFinalizeVerdictAndIndep(
+		fitF5UTF8(rec.Verdict, 64), fitF5UTF8(rec.ExpiresAtUTC, 128), hasNow, nowSec, nowNsec,
+		capF5Slice(rec.ReasonCodes, 128, 256), int64(rec.QuorumK), int64(rec.MinDistinctOperators),
+		int64(rec.MinDistinctHosts), int64(rec.DistinctOperators), int64(rec.DistinctHosts),
+		int64(rec.DistinctSigners), int64(rec.ValidCount), int64(len(rec.Signers)),
+	)
+	if err != nil {
+		panic(err)
+	}
+	rec.Verdict = out.Verdict
+	if out.ExpiredHit {
+		rec.ReasonCodes = mergeStrings(rec.ReasonCodes, []string{"expired"})
+	}
+	rec.DistinctSigners = int(out.DistinctSigners)
+	rec.IndependenceStatus = out.IndependenceStatus
 	rec.SearchIndex = buildReproductionSearchIndex(*rec)
 }
 
 func computeIndependenceStatus(r ReproductionRecord) string {
-	hasSameOp := containsString(r.ReasonCodes, "same_operator")
-	hasSameHost := containsString(r.ReasonCodes, "same_host")
-	hasInsuff := containsString(r.ReasonCodes, "insufficient_independence")
-	if hasSameOp && hasSameHost {
-		return IndependenceInsufficient
-	}
-	if hasSameOp {
-		return IndependenceSameOperator
-	}
-	if hasSameHost {
-		return IndependenceSameHost
-	}
-	if hasInsuff {
-		return IndependenceInsufficient
-	}
-
-	if r.QuorumK >= 2 {
-		minOps := r.MinDistinctOperators
-		if minOps <= 0 {
-			minOps = 2
-		}
-		minHosts := r.MinDistinctHosts
-		if minHosts <= 0 {
-			minHosts = 2
-		}
-		if r.DistinctOperators >= minOps && r.DistinctHosts >= minHosts {
-			return IndependenceIndependent
-		}
-		if r.DistinctOperators > 0 || r.DistinctHosts > 0 {
-			if r.Verdict == VerdictUnavailable && r.ValidCount > 0 && r.ValidCount < r.QuorumK {
-				return ""
-			}
-			opFail := r.DistinctOperators < minOps
-			hostFail := r.DistinctHosts < minHosts
-			switch {
-			case opFail && hostFail:
-				return IndependenceInsufficient
-			case opFail:
-				return IndependenceSameOperator
-			case hostFail:
-				return IndependenceSameHost
-			}
-		}
+	v, err := farirepro.TryReproComputeIndependence(
+		capF5Slice(r.ReasonCodes, 128, 256), int64(r.QuorumK), int64(r.MinDistinctOperators),
+		int64(r.MinDistinctHosts), int64(r.DistinctOperators), int64(r.DistinctHosts),
+		int64(r.DistinctSigners), fitF5UTF8(r.Verdict, 64), int64(r.ValidCount), int64(len(r.Signers)),
+	)
+	if err != nil {
 		return ""
 	}
-	if r.QuorumK == 1 {
-		return IndependenceSingleBuilder
-	}
-
-	if r.DistinctOperators >= 2 && r.DistinctHosts >= 2 {
-		return IndependenceIndependent
-	}
-	if r.DistinctSigners >= 2 {
-		if r.DistinctOperators == 1 && r.DistinctHosts == 1 {
-			return IndependenceInsufficient
-		}
-		if r.DistinctOperators == 1 {
-			return IndependenceSameOperator
-		}
-		if r.DistinctHosts == 1 {
-			return IndependenceSameHost
-		}
-		return IndependenceDistinctKeysOnly
-	}
-	if r.DistinctSigners == 1 || len(r.Signers) == 1 {
-		return IndependenceSingleBuilder
-	}
-	return ""
+	return v
 }
 
 func buildReproductionSearchIndex(r ReproductionRecord) string {
-	parts := []string{
-		r.DisplayTarget(),
-		r.ArtifactName,
-		r.ArtifactSHA256,
-		r.SecondarySHA256,
-		r.SourceRevision,
-		r.RecipeDigest,
-		r.Method,
-		r.Verdict,
-		r.VerdictLabel(),
-		r.Project,
-		r.Source,
-		r.CapsuleID,
-		r.CapsuleSHA256,
-		r.DisclosureMode,
-		r.IndependenceStatus,
-		r.IndependenceBadge(),
-		r.EnvironmentSummary,
-		r.EnvironmentDigest,
-		r.Summary,
-		strings.Join(r.Signers, " "),
-		strings.Join(r.ReasonCodes, " "),
+	fields := []string{
+		r.Project, r.ArtifactName, r.ArtifactSHA256, r.SecondarySHA256,
+		r.SourceRevision, r.RecipeDigest, r.Method, r.MethodPolicySHA256,
+		r.Verdict, r.VerdictLabel(), r.IndependenceStatus, r.IndependenceBadge(),
+		r.DisclosureMode, r.DisclosurePolicyMode, r.DisclosureBadge(),
+		r.CapsuleID, r.CapsuleSHA256, r.ParentCapsuleSHA256, r.TreeSHA256,
+		r.SealSignerID, r.EnvironmentDigest, r.EnvironmentSummary,
+		r.Summary, r.Source, r.ReportKind,
 	}
-	var b strings.Builder
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
+	fields = append(fields, r.Signers...)
+	fields = append(fields, r.ReasonCodes...)
+	tokens := make([]string, 0, len(fields)*2)
+	for _, f := range fields {
+		t := strings.TrimSpace(f)
+		if t == "" {
 			continue
 		}
-		if b.Len() > 0 {
-			b.WriteByte(' ')
+		tokens = appendLoweredUTF8Chunks(tokens, t, len(tokens) > 0)
+	}
+	var acc string
+	for start := 0; start < len(tokens) && utf8.RuneCountInString(acc) < maxSearchIndexRunes; start += 64 {
+		end := start + 64
+		if end > len(tokens) {
+			end = len(tokens)
 		}
-		b.WriteString(strings.ToLower(p))
-		if b.Len() >= maxSearchIndexRunes {
-			break
+		if next, err := farirepro.TryReproSearchIndexAppendTokens(acc, tokens[start:end]); err == nil {
+			acc = next
 		}
 	}
-	return truncateRunes(b.String(), maxSearchIndexRunes)
+	if out, err := farirepro.TryReproSearchIndexFinalize(acc); err == nil {
+		return out
+	}
+	return acc
 }
 
 func extractEnvFromAttestation(att map[string]any, rec *ReproductionRecord) {
@@ -1058,16 +937,23 @@ func extractEnvFromAttestation(att map[string]any, rec *ReproductionRecord) {
 			rec.EnvironmentDigest = td
 		}
 		if claims, ok := me["environment_claims"].([]any); ok && len(claims) > 0 {
-			var parts []string
+			var entries []farirepro.KVEntryF5
 			for _, item := range claims {
-				cm, ok := asMap(item)
-				if !ok {
-					continue
+				if cm, ok := asMap(item); ok {
+					entries = append(entries, farirepro.KVEntryF5{
+						Key:   fitF5UTF8(asString(cm["key"]), 512),
+						Value: fitF5UTF8(asString(cm["value"]), 1024),
+					})
 				}
-				k := strings.TrimSpace(asString(cm["key"]))
-				v := strings.TrimSpace(asString(cm["value"]))
-				if k != "" && v != "" {
-					parts = append(parts, k+"="+v)
+			}
+			var parts []string
+			for start := 0; start < len(entries); start += 64 {
+				end := start + 64
+				if end > len(entries) {
+					end = len(entries)
+				}
+				if batch, err := farirepro.TryReproFormatEnvClaimsBatch(entries[start:end]); err == nil {
+					parts = append(parts, batch...)
 				}
 			}
 			if len(parts) > 0 {
@@ -1093,37 +979,55 @@ func extractEnvFromObject(m map[string]any, rec *ReproductionRecord) {
 }
 
 func extractEnvMap(env map[string]any, rec *ReproductionRecord) {
-	if td := firstNonEmpty(asString(env["toolchain_digest"]), asString(env["compiler_digest"]), asString(env["sysroot_digest"]), asString(env["digest"])); td != "" && rec.EnvironmentDigest == "" {
-		rec.EnvironmentDigest = td
+	td := firstNonEmpty(asString(env["toolchain_digest"]), asString(env["compiler_digest"]), asString(env["sysroot_digest"]), asString(env["digest"]))
+	canReplace := rec.EnvironmentSummary == "" || strings.HasPrefix(rec.EnvironmentSummary, "isolation=")
+	hdr, err := faricli.TryLegatusExtractFormatEnvHeader(faricli.EnvExtractHeaderInF5{
+		HasToolchainDigest: td != "",
+		ToolchainDigest:    fitF5UTF8(td, 128),
+		Goos:               fitF5UTF8(firstNonEmpty(asString(env["goos"]), asString(env["os"])), 64),
+		Goarch:             fitF5UTF8(firstNonEmpty(asString(env["goarch"]), asString(env["arch"])), 64),
+		Toolchain:          fitF5UTF8(asString(env["toolchain"]), 128),
+		Compiler:           fitF5UTF8(asString(env["compiler"]), 128),
+		GoVersion:          fitF5UTF8(asString(env["go_version"]), 128),
+		Sysroot:            fitF5UTF8(asString(env["sysroot"]), 128),
+		IsolationDomain:    fitF5UTF8(asString(env["isolation_domain"]), 128),
+	}, fitF5UTF8(rec.EnvironmentDigest, 128), canReplace)
+	if err != nil {
+		return
+	}
+	rec.EnvironmentDigest = hdr.EnvDigest
+	if hdr.EnvSummary != "" {
+		rec.EnvironmentSummary = hdr.EnvSummary
+		return
+	}
+	if !hdr.UseExtraKv {
+		return
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	pairs := make([]faricli.EnvKvPairInF5, 0, len(keys))
+	for _, k := range keys {
+		if v := asString(env[k]); v != "" {
+			pairs = append(pairs, faricli.EnvKvPairInF5{
+				Key: fitF5UTF8(k, 512),
+				Val: fitF5UTF8(v, 1024),
+			})
+		}
 	}
 	var parts []string
-	goos := firstNonEmpty(asString(env["goos"]), asString(env["os"]))
-	goarch := firstNonEmpty(asString(env["goarch"]), asString(env["arch"]))
-	if goos != "" && goarch != "" {
-		parts = append(parts, goos+"/"+goarch)
-	} else if goos != "" {
-		parts = append(parts, "os="+goos)
-	} else if goarch != "" {
-		parts = append(parts, "arch="+goarch)
-	}
-	for _, k := range []string{"toolchain", "compiler", "go_version", "sysroot", "isolation_domain"} {
-		if v := asString(env[k]); v != "" {
-			parts = append(parts, k+"="+v)
+	for start := 0; start < len(pairs); start += 64 {
+		end := start + 64
+		if end > len(pairs) {
+			end = len(pairs)
+		}
+		if batch, berr := faricli.TryLegatusExtractFormatEnvKvBatch(pairs[start:end]); berr == nil {
+			parts = append(parts, batch...)
 		}
 	}
-	if len(parts) == 0 {
-		keys := make([]string, 0, len(env))
-		for k := range env {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			if v := asString(env[k]); v != "" {
-				parts = append(parts, k+"="+v)
-			}
-		}
-	}
-	if len(parts) > 0 && (rec.EnvironmentSummary == "" || strings.HasPrefix(rec.EnvironmentSummary, "isolation=")) {
+	if len(parts) > 0 {
 		rec.EnvironmentSummary = strings.Join(parts, " · ")
 	}
 }
@@ -1150,22 +1054,11 @@ func extractIssueCodes(raw any) []string {
 }
 
 func inferVerdictFromReasons(reasons []string, fallback string) string {
-	switch {
-	case containsString(reasons, "revoked"):
-		return VerdictRevoked
-	case containsString(reasons, "expired"):
-		return VerdictExpired
-	case containsString(reasons, "stale"):
-		return VerdictStale
-	case containsString(reasons, "unavailable"):
-		return VerdictUnavailable
-	case containsString(reasons, "inconclusive"):
-		return VerdictInconclusive
-	case containsString(reasons, "artifact_digest_mismatch"), containsString(reasons, "signed_mismatch"):
-		return VerdictSignedMismatch
-	default:
+	v, err := farirepro.TryReproInferVerdictFromReasons(capF5Slice(reasons, 128, 256), fitF5UTF8(fallback, 64))
+	if err != nil {
 		return fallback
 	}
+	return v
 }
 
 func asMap(v any) (map[string]any, bool) {
@@ -1190,6 +1083,9 @@ func asInt(v any) (int, bool) {
 	case int64:
 		return int(n), true
 	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || n > float64(math.MaxInt) || n < float64(math.MinInt) {
+			return 0, false
+		}
 		return int(n), true
 	case interface{ Int64() (int64, error) }:
 		iv, err := n.Int64()
@@ -1223,44 +1119,55 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+func allFit256(in []string) bool {
+	for _, s := range in {
+		if len(s) > 256 || !utf8.ValidString(s) {
+			return false
+		}
+	}
+	return true
+}
+
 func uniqueSorted(in []string) []string {
 	if len(in) == 0 {
 		return nil
 	}
-	set := make(map[string]struct{}, len(in))
+	if len(in) <= 128 && allFit256(in) {
+		out, err := farirepro.TryReproUniqueSorted256(in)
+		if err != nil || len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
 	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if s != "" {
-			set[s] = struct{}{}
+		if t := strings.TrimSpace(s); t != "" {
+			if _, dup := seen[t]; !dup {
+				seen[t] = struct{}{}
+				out = append(out, t)
+			}
 		}
 	}
-	return sortedKeys(set)
+	sort.Strings(out)
+	return nilIfEmpty(out)
 }
 
 func sortedKeys(set map[string]struct{}) []string {
-	if len(set) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(set))
+	keys := make([]string, 0, len(set))
 	for k := range set {
-		out = append(out, k)
+		keys = append(keys, k)
 	}
-	sort.Strings(out)
-	return out
+	return uniqueSorted(keys)
 }
 
 func mergeStrings(a, b []string) []string {
-	if len(b) == 0 {
-		return a
-	}
-	return uniqueSorted(append(a, b...))
-}
-
-func containsString(list []string, target string) bool {
-	for _, s := range list {
-		if s == target {
-			return true
+	if len(a) <= 128 && len(b) <= 128 && allFit256(a) && allFit256(b) {
+		out, err := farirepro.TryReproMergeStrings(a, b)
+		if err != nil || len(out) == 0 {
+			return nil
 		}
+		return out
 	}
-	return false
+	return uniqueSorted(append(append([]string(nil), a...), b...))
 }

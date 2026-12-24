@@ -12,10 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/WillBeebe/legatus/internal/fariingest"
 )
 
 // IngestFiles reads report JSON files from disk and builds a DashboardData model.
@@ -221,64 +222,39 @@ func ParseReportWithDepth(data []byte, maxDepth int) (Report, map[string]any, []
 		return Report{}, nil, nil, InvalidCodeInvalidJSON, errors.New("top-level JSON value must be an object, got null")
 	}
 
-	// Required field: schema
-	schemaRaw, ok := top["schema"]
-	if !ok {
-		return Report{}, nil, nil, InvalidCodeInvalidSchema, fmt.Errorf("missing required field \"schema\" (expected %q)", SchemaVersion)
-	}
+	schemaRaw, hasSchema := top["schema"]
 	var schema string
-	if err := decodeStrictString(schemaRaw, &schema); err != nil {
-		return Report{}, nil, nil, InvalidCodeInvalidType, fmt.Errorf("field \"schema\": %w", err)
-	}
-	if schema != SchemaVersion {
-		return Report{}, nil, nil, InvalidCodeInvalidSchema, fmt.Errorf("unsupported schema %q (expected %q)", schema, SchemaVersion)
-	}
+	schemaStrOK := hasSchema && decodeStrictString(schemaRaw, &schema) == nil
 
-	// Required field: project
-	projectRaw, ok := top["project"]
-	if !ok {
-		return Report{}, nil, nil, InvalidCodeMissingField, errors.New("missing required field \"project\"")
-	}
+	projectRaw, hasProject := top["project"]
 	var project string
-	if err := decodeStrictString(projectRaw, &project); err != nil {
-		return Report{}, nil, nil, InvalidCodeInvalidType, fmt.Errorf("field \"project\": %w", err)
-	}
-	if strings.TrimSpace(project) == "" {
-		return Report{}, nil, nil, InvalidCodeMissingField, errors.New("field \"project\" must be a non-empty string")
-	}
+	projectStrOK := hasProject && decodeStrictString(projectRaw, &project) == nil
 
-	// Required field: status
-	statusRaw, ok := top["status"]
-	if !ok {
-		return Report{}, nil, nil, InvalidCodeInvalidStatus, errors.New("missing required field \"status\" (allowed: ok, attention, error)")
-	}
+	statusRaw, hasStatus := top["status"]
 	var statusStr string
-	if err := decodeStrictString(statusRaw, &statusStr); err != nil {
-		return Report{}, nil, nil, InvalidCodeInvalidType, fmt.Errorf("field \"status\": %w", err)
+	statusStrOK := hasStatus && decodeStrictString(statusRaw, &statusStr) == nil
+
+	summaryRaw, hasSummary := top["summary"]
+	var summary string
+	summaryStrOK := hasSummary && decodeStrictString(summaryRaw, &summary) == nil
+
+	resultRaw, hasResult := top["result"]
+
+	envChk, envErr := fariingest.TryIngestValidateEnvelopeFields(fariingest.EnvelopeCheckInF5{
+		HasSchema: hasSchema, SchemaStrOk: schemaStrOK, SchemaEq: schema == SchemaVersion, SchemaVal: fitF5UTF8(schema, 128),
+		HasProject: hasProject, ProjectStrOk: projectStrOK, ProjectNonEmpty: strings.TrimSpace(project) != "",
+		HasStatus: hasStatus, StatusStrOk: statusStrOK, StatusVal: fitF5UTF8(statusStr, 64),
+		HasSummary: hasSummary, SummaryStrOk: summaryStrOK, SummaryNonEmpty: strings.TrimSpace(summary) != "",
+		HasResult: hasResult,
+	})
+	if envErr != nil {
+		return Report{}, nil, nil, InvalidCodeInvalidJSON, envErr
+	}
+	if !envChk.Ok {
+		return Report{}, nil, nil, InvalidCode(envChk.Code), errors.New(envChk.ErrorMsg)
 	}
 	status := Status(statusStr)
-	if !status.Valid() {
-		return Report{}, nil, nil, InvalidCodeInvalidStatus, fmt.Errorf("invalid status %q (allowed: ok, attention, error)", statusStr)
-	}
 
-	// Required field: summary
-	summaryRaw, ok := top["summary"]
-	if !ok {
-		return Report{}, nil, nil, InvalidCodeMissingField, errors.New("missing required field \"summary\"")
-	}
-	var summary string
-	if err := decodeStrictString(summaryRaw, &summary); err != nil {
-		return Report{}, nil, nil, InvalidCodeInvalidType, fmt.Errorf("field \"summary\": %w", err)
-	}
-	if strings.TrimSpace(summary) == "" {
-		return Report{}, nil, nil, InvalidCodeMissingField, errors.New("field \"summary\" must be a non-empty string")
-	}
-
-	// Required field: result (must be a JSON object)
-	resultRaw, ok := top["result"]
-	if !ok {
-		return Report{}, nil, nil, InvalidCodeInvalidResult, errors.New("missing required field \"result\" (must be a JSON object)")
-	}
 	resultMap, err := decodeResultObject(resultRaw)
 	if err != nil {
 		return Report{}, nil, nil, InvalidCodeInvalidResult, err
@@ -319,12 +295,8 @@ type jsonFrame struct {
 }
 
 func isReservedEnvelopeKey(lower string) bool {
-	switch lower {
-	case "schema", "project", "status", "summary", "result":
-		return true
-	default:
-		return false
-	}
+	ok, err := fariingest.TryIngestIsReservedEnvelopeKey(fitF5UTF8(lower, 64))
+	return err == nil && ok
 }
 
 // validateStrictJSON performs a single streaming token pass before map decoding to
@@ -442,53 +414,25 @@ func validateStrictJSON(trimmed []byte, maxDepth int) (InvalidCode, error) {
 // hasUnpairedSurrogateEscape detects lone UTF-16 surrogate escapes (\uD800-\uDFFF)
 // inside JSON string literals, which encoding/json would otherwise silently turn into U+FFFD.
 func hasUnpairedSurrogateEscape(data []byte) bool {
-	inString := false
-	for i := 0; i < len(data); i++ {
-		c := data[i]
-		if !inString {
-			if c == '"' {
-				inString = true
-			}
-			continue
+	inStr := false
+	for pos := 0; pos < len(data); {
+		end := pos + 32768
+		if end > len(data) {
+			end = len(data)
 		}
-		if c == '"' {
-			inString = false
-			continue
-		}
-		if c != '\\' {
-			continue
-		}
-		if i+1 >= len(data) {
-			return false
-		}
-		next := data[i+1]
-		if next != 'u' {
-			i++
-			continue
-		}
-		if i+6 > len(data) {
-			return false
-		}
-		v, err := strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
+		isFinal := end == len(data)
+		out, err := fariingest.TryIngestScanSurrogateChunk(data[pos:end], inStr, isFinal)
 		if err != nil {
-			i++
-			continue
-		}
-		i += 5
-		if v >= 0xD800 && v <= 0xDBFF {
-			// High surrogate must be immediately followed by a valid low surrogate \uDC00-\uDFFF.
-			if i+6 >= len(data) || data[i+1] != '\\' || data[i+2] != 'u' {
-				return true
-			}
-			low, err := strconv.ParseUint(string(data[i+3:i+7]), 16, 16)
-			if err != nil || low < 0xDC00 || low > 0xDFFF {
-				return true
-			}
-			i += 6
-		} else if v >= 0xDC00 && v <= 0xDFFF {
-			// Lone low surrogate.
 			return true
 		}
+		if out.Unpaired {
+			return true
+		}
+		inStr = out.InStrOut
+		if out.ConsumedBytes <= 0 {
+			break
+		}
+		pos += int(out.ConsumedBytes)
 	}
 	return false
 }
@@ -542,29 +486,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		}
 
 		if in.Err != nil {
-			code := InvalidCodeReadError
-			var sizeErr *sizeLimitError
-			var unsafeErr *unsafeFileError
-			var sizeBytes int64
-			switch {
-			case errors.As(in.Err, &sizeErr):
-				code = InvalidCodeTooLarge
-				sizeBytes = sizeErr.actual
-			case errors.As(in.Err, &unsafeErr):
-				code = InvalidCodeUnsafeFile
-			case errors.Is(in.Err, fs.ErrPermission):
-				code = InvalidCodeReadError
-			}
-			invalid = append(invalid, InvalidReport{
-				Provenance: Provenance{
-					Source:     source,
-					InputIndex: idx,
-					SizeBytes:  sizeBytes,
-					IngestedAt: nowUTC,
-				},
-				Code:    code,
-				Message: in.Err.Error(),
-			})
+			invalid = append(invalid, makeReadInvalidReport(in.Err, source, idx, nowUTC))
 			continue
 		}
 
@@ -572,17 +494,16 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		rawSum := sha256.Sum256(in.Data)
 		rawHex := hex.EncodeToString(rawSum[:])
 
-		if sizeBytes > cfg.MaxInputBytes {
+		if szChk, szErr := fariingest.TryIngestCheckInputSize(sizeBytes, cfg.MaxInputBytes); szErr != nil || !szChk.Ok {
+			msg := ""
+			if szErr != nil {
+				msg = szErr.Error()
+			} else {
+				msg = szChk.ErrorMsg
+			}
 			invalid = append(invalid, InvalidReport{
-				Provenance: Provenance{
-					Source:     source,
-					InputIndex: idx,
-					RawSHA256:  rawHex,
-					SizeBytes:  sizeBytes,
-					IngestedAt: nowUTC,
-				},
-				Code:    InvalidCodeTooLarge,
-				Message: fmt.Sprintf("input exceeds maximum allowed size (%d bytes > %d bytes limit)", sizeBytes, cfg.MaxInputBytes),
+				Provenance: Provenance{Source: source, InputIndex: idx, RawSHA256: rawHex, SizeBytes: sizeBytes, IngestedAt: nowUTC},
+				Code:       InvalidCodeTooLarge, Message: msg,
 			})
 			continue
 		}
@@ -677,29 +598,7 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 			source = fmt.Sprintf("<speculum-%d>", i+1)
 		}
 		if in.Err != nil {
-			code := InvalidCodeReadError
-			var sizeErr *sizeLimitError
-			var unsafeErr *unsafeFileError
-			var sizeBytes int64
-			switch {
-			case errors.As(in.Err, &sizeErr):
-				code = InvalidCodeTooLarge
-				sizeBytes = sizeErr.actual
-			case errors.As(in.Err, &unsafeErr):
-				code = InvalidCodeUnsafeFile
-			case errors.Is(in.Err, fs.ErrPermission):
-				code = InvalidCodeReadError
-			}
-			invalid = append(invalid, InvalidReport{
-				Provenance: Provenance{
-					Source:     source,
-					InputIndex: idx,
-					SizeBytes:  sizeBytes,
-					IngestedAt: nowUTC,
-				},
-				Code:    code,
-				Message: in.Err.Error(),
-			})
+			invalid = append(invalid, makeReadInvalidReport(in.Err, source, idx, nowUTC))
 			continue
 		}
 
@@ -711,17 +610,16 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 		if opts.MaxInputBytes <= 0 && (isZIPPayload(in.Data) || strings.EqualFold(filepath.Ext(source), ".speculum")) {
 			maxSpecBytes = DefaultMaxCapsuleBytes
 		}
-		if sizeBytes > maxSpecBytes {
+		if szChk, szErr := fariingest.TryIngestCheckInputSize(sizeBytes, maxSpecBytes); szErr != nil || !szChk.Ok {
+			msg := ""
+			if szErr != nil {
+				msg = szErr.Error()
+			} else {
+				msg = szChk.ErrorMsg
+			}
 			invalid = append(invalid, InvalidReport{
-				Provenance: Provenance{
-					Source:     source,
-					InputIndex: idx,
-					RawSHA256:  rawHex,
-					SizeBytes:  sizeBytes,
-					IngestedAt: nowUTC,
-				},
-				Code:    InvalidCodeTooLarge,
-				Message: fmt.Sprintf("input exceeds maximum allowed size (%d bytes > %d bytes limit)", sizeBytes, maxSpecBytes),
+				Provenance: Provenance{Source: source, InputIndex: idx, RawSHA256: rawHex, SizeBytes: sizeBytes, IngestedAt: nowUTC},
+				Code:       InvalidCodeTooLarge, Message: msg,
 			})
 			continue
 		}
@@ -766,39 +664,42 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 	}
 	sort.Strings(projects)
 
-	counts := Counts{
-		TotalInputs:           len(inputs) + len(cfg.SpeculumInputs),
-		Valid:                 len(allValid),
-		Displayed:             len(displayed),
-		UniqueProjects:        len(projects),
-		Duplicates:            exactDupes + conflictDupes,
-		ExactDuplicates:       exactDupes,
-		ConflictingDuplicates: conflictDupes,
-		SkippedDuplicates:     len(skipped),
-		Invalid:               len(invalid),
+	var accC fariingest.CountsF5
+	var accV fariingest.VerCountsF5
+	for start := 0; start < len(displayed); start += 256 {
+		end := start + 256
+		if end > len(displayed) {
+			end = len(displayed)
+		}
+		statuses := make([]string, end-start)
+		verStates := make([]string, end-start)
+		for i, r := range displayed[start:end] {
+			statuses[i] = fitF5UTF8(string(r.Report.Status), 64)
+			verStates[i] = fitF5UTF8(string(r.Verification.State), 64)
+		}
+		if next, err := fariingest.TryIngestTallyCountsChunk(accC, accV, statuses, verStates); err == nil {
+			accC, accV = next.F0, next.F1
+		}
 	}
-	var verCounts VerificationCounts
-	for _, r := range displayed {
-		switch r.Report.Status {
-		case StatusOK:
-			counts.OK++
-		case StatusAttention:
-			counts.Attention++
-		case StatusError:
-			counts.Error++
-		}
-		switch r.Verification.State {
-		case VerificationCurrent:
-			verCounts.Current++
-		case VerificationHistoricalOnly:
-			verCounts.HistoricalOnly++
-		case VerificationUnsigned:
-			verCounts.Unsigned++
-		case VerificationTrustOutOfDate:
-			verCounts.TrustOutOfDate++
-		default:
-			verCounts.Invalid++
-		}
+	finalC, err := fariingest.TryIngestFinalizeCounts(
+		accC, int64(len(inputs)+len(cfg.SpeculumInputs)), int64(len(allValid)), int64(len(displayed)),
+		int64(len(skipped)), int64(len(invalid)), int64(len(projects)),
+		int64(exactDupes), int64(conflictDupes),
+	)
+	if err == nil {
+		accC = finalC
+	}
+	counts := Counts{
+		TotalInputs: int(accC.TotalInputs), Valid: int(accC.Valid), Displayed: int(accC.Displayed),
+		OK: int(accC.Ok), Attention: int(accC.Attention), Error: int(accC.Err),
+		UniqueProjects: int(accC.UniqueProjects), Duplicates: int(accC.Duplicates),
+		ExactDuplicates: int(accC.ExactDuplicates), ConflictingDuplicates: int(accC.ConflictingDuplicates),
+		SkippedDuplicates: int(accC.SkippedDuplicates), Invalid: int(accC.Invalid),
+	}
+	verCounts := VerificationCounts{
+		Current: int(accV.Current), HistoricalOnly: int(accV.HistoricalOnly),
+		Unsigned: int(accV.Unsigned), Invalid: int(accV.Invalid),
+		TrustOutOfDate: int(accV.TrustOutOfDate),
 	}
 
 	fleet := computeFleetStatus(counts, reproSummary, len(cfg.SpeculumInputs) > 0)
@@ -823,110 +724,85 @@ func Ingest(inputs []Input, opts Options) DashboardData {
 	}
 }
 
+func makeReadInvalidReport(err error, source string, idx int, nowUTC string) InvalidReport {
+	var sizeErr *sizeLimitError
+	var unsafeErr *unsafeFileError
+	isSize := errors.As(err, &sizeErr)
+	isUnsafe := errors.As(err, &unsafeErr)
+	isPerm := errors.Is(err, fs.ErrPermission)
+	var sizeBytes int64
+	if isSize {
+		sizeBytes = sizeErr.actual
+	}
+	codeStr, cerr := fariingest.TryIngestClassifyReadError(isSize, isUnsafe, isPerm)
+	if cerr != nil {
+		codeStr = string(InvalidCodeReadError)
+	}
+	return InvalidReport{
+		Provenance: Provenance{Source: source, InputIndex: idx, SizeBytes: sizeBytes, IngestedAt: nowUTC},
+		Code:       InvalidCode(codeStr), Message: err.Error(),
+	}
+}
+
 // resolveDuplicates classifies duplicates consistently relative to each project's
 // retained anchor report under policy (first report for keep/first, last report for last).
 func resolveDuplicates(allValid []IngestedReport, policy DedupePolicy) ([]IngestedReport, []SkippedDuplicate, int, int) {
 	if len(allValid) == 0 {
 		return allValid, nil, 0, 0
 	}
-
-	switch policy {
-	case DedupeLast:
-		lastIdxByProject := make(map[string]int, len(allValid))
-		for i, r := range allValid {
-			lastIdxByProject[r.NormalizedProject] = i
+	anchorByProj := make(map[string]int, len(allValid))
+	for i, r := range allValid {
+		if policy == DedupeLast {
+			anchorByProj[r.NormalizedProject] = i
+		} else if _, exists := anchorByProj[r.NormalizedProject]; !exists {
+			anchorByProj[r.NormalizedProject] = i
 		}
-		displayed := make([]IngestedReport, 0, len(lastIdxByProject))
-		var skipped []SkippedDuplicate
-		var exactDupes, conflictDupes int
-
-		for i, r := range allValid {
-			anchorIdx := lastIdxByProject[r.NormalizedProject]
-			if i != anchorIdx {
-				retained := allValid[anchorIdx]
-				kind := DuplicateConflict
-				if r.Provenance.CanonicalSHA256 == retained.Provenance.CanonicalSHA256 {
-					kind = DuplicateExact
-					exactDupes++
-				} else {
-					conflictDupes++
-				}
-				skipped = append(skipped, SkippedDuplicate{
-					Project:         r.Report.Project,
-					Status:          r.Report.Status,
-					Provenance:      r.Provenance,
-					DuplicateKind:   kind,
-					RetainedIndex:   retained.Provenance.InputIndex,
-					RetainedSource:  retained.Provenance.Source,
-					DedupePolicyHit: DedupeLast,
-				})
-				continue
-			}
-			r.DuplicateKind = DuplicateNone
-			r.DuplicateOfIndex = 0
-			r.DuplicateOfSource = ""
-			r.HasLaterDuplicate = false
-			displayed = append(displayed, r)
-		}
-		return displayed, skipped, exactDupes, conflictDupes
-
-	case DedupeFirst:
-		firstIdxByProject := make(map[string]int, len(allValid))
-		displayed := make([]IngestedReport, 0, len(allValid))
-		var skipped []SkippedDuplicate
-		var exactDupes, conflictDupes int
-
-		for i, r := range allValid {
-			if anchorIdx, exists := firstIdxByProject[r.NormalizedProject]; exists {
-				retained := allValid[anchorIdx]
-				kind := DuplicateConflict
-				if r.Provenance.CanonicalSHA256 == retained.Provenance.CanonicalSHA256 {
-					kind = DuplicateExact
-					exactDupes++
-				} else {
-					conflictDupes++
-				}
-				skipped = append(skipped, SkippedDuplicate{
-					Project:         r.Report.Project,
-					Status:          r.Report.Status,
-					Provenance:      r.Provenance,
-					DuplicateKind:   kind,
-					RetainedIndex:   retained.Provenance.InputIndex,
-					RetainedSource:  retained.Provenance.Source,
-					DedupePolicyHit: DedupeFirst,
-				})
-				continue
-			}
-			firstIdxByProject[r.NormalizedProject] = i
-			displayed = append(displayed, r)
-		}
-		return displayed, skipped, exactDupes, conflictDupes
-
-	default:
-		// DedupeKeep: retain all valid reports and annotate duplicates relative to the first seen per project.
-		firstIdxByProject := make(map[string]int, len(allValid))
-		var exactDupes, conflictDupes int
-
-		for i := range allValid {
-			key := allValid[i].NormalizedProject
-			if anchorIdx, exists := firstIdxByProject[key]; exists {
-				anchor := &allValid[anchorIdx]
-				anchor.HasLaterDuplicate = true
-				allValid[i].DuplicateOfIndex = anchor.Provenance.InputIndex
-				allValid[i].DuplicateOfSource = anchor.Provenance.Source
-				if allValid[i].Provenance.CanonicalSHA256 == anchor.Provenance.CanonicalSHA256 {
-					allValid[i].DuplicateKind = DuplicateExact
-					exactDupes++
-				} else {
-					allValid[i].DuplicateKind = DuplicateConflict
-					conflictDupes++
-				}
-			} else {
-				firstIdxByProject[key] = i
-			}
-		}
-		return allValid, nil, exactDupes, conflictDupes
 	}
+	policyStr := fitF5UTF8(string(policy), 32)
+	annotated := make([]IngestedReport, len(allValid))
+	keepMask := make([]bool, len(allValid))
+	var skipped []SkippedDuplicate
+	var exactDupes, conflictDupes int
+	for i, r := range allValid {
+		anchorIdx := anchorByProj[r.NormalizedProject]
+		anchor := allValid[anchorIdx]
+		dec, err := fariingest.TryIngestClassifyDupItem(
+			policyStr, i == anchorIdx, int64(anchor.Provenance.InputIndex),
+			fitF5UTF8(anchor.Provenance.Source, 4096), fitF5UTF8(anchor.Provenance.CanonicalSHA256, 128),
+			fitF5UTF8(r.Provenance.CanonicalSHA256, 128),
+		)
+		if err != nil {
+			panic(err)
+		}
+		if dec.IsExact {
+			exactDupes++
+		}
+		if dec.IsConflict {
+			conflictDupes++
+		}
+		if dec.MarkAnchorLater {
+			annotated[anchorIdx].HasLaterDuplicate = true
+		}
+		if dec.IsSkipped {
+			skipped = append(skipped, SkippedDuplicate{
+				Project: r.Report.Project, Status: r.Report.Status, Provenance: r.Provenance,
+				DuplicateKind: DuplicateKind(dec.DuplicateKind), RetainedIndex: int(dec.DuplicateOfIndex),
+				RetainedSource: dec.DuplicateOfSource, DedupePolicyHit: DedupePolicy(dec.DedupePolicy),
+			})
+		}
+		r.DuplicateKind = DuplicateKind(dec.DuplicateKind)
+		r.DuplicateOfIndex = int(dec.DuplicateOfIndex)
+		r.DuplicateOfSource = dec.DuplicateOfSource
+		annotated[i] = r
+		keepMask[i] = dec.Keep
+	}
+	displayed := make([]IngestedReport, 0, len(allValid))
+	for i, r := range annotated {
+		if keepMask[i] {
+			displayed = append(displayed, r)
+		}
+	}
+	return displayed, skipped, exactDupes, conflictDupes
 }
 
 func computeFleetStatus(c Counts, repro *ReproductionSummary, hasStandaloneSpeculum bool) FleetStatus {
@@ -1010,104 +886,56 @@ func formatJSONBytesBounded(compact []byte, maxPrettyBytes int) string {
 		return string(compact)
 	}
 	var out bytes.Buffer
-	grow := len(compact) * 2
-	if grow > maxPrettyBytes {
-		grow = maxPrettyBytes
-	}
-	out.Grow(grow)
-
-	inString := false
-	escaped := false
-	depth := 0
-
-	writeIndent := func(d int) bool {
-		if out.Len()+1+d*2 > maxPrettyBytes {
-			return false
+	out.Grow(len(compact) + len(compact)/4)
+	var inStr, esc bool
+	var depth int64
+	for pos := 0; pos < len(compact); {
+		end := pos + 32768
+		isLast := false
+		if end >= len(compact) {
+			end = len(compact)
+			isLast = true
 		}
-		out.WriteByte('\n')
-		for i := 0; i < d; i++ {
-			out.WriteString("  ")
+		chunk := compact[pos:end]
+		res, err := fariingest.TryIngestFormatJsonPlanSpans(chunk, isLast, inStr, esc, depth)
+		if err != nil || res.Failed || (res.ConsumedBytes <= 0 && len(chunk) > 0) {
+			return string(compact)
 		}
-		return true
-	}
-
-	for i := 0; i < len(compact); i++ {
-		c := compact[i]
-		if inString {
-			if out.Len()+1 > maxPrettyBytes {
+		for _, op := range res.Ops {
+			spanLen := int(op.CopyEnd - op.CopyStart)
+			extra := 0
+			switch op.Kind {
+			case 1:
+				extra = 1 + int(op.Depth)*2
+			case 2:
+				extra = 1 + int(op.Depth)*2 + 1
+			case 3:
+				extra = 1
+			}
+			if out.Len()+spanLen+extra > maxPrettyBytes {
 				return string(compact)
 			}
-			out.WriteByte(c)
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == '"' {
-				inString = false
+			if spanLen > 0 {
+				out.Write(chunk[op.CopyStart:op.CopyEnd])
 			}
-			continue
-		}
-
-		switch c {
-		case '"':
-			if out.Len()+1 > maxPrettyBytes {
-				return string(compact)
-			}
-			out.WriteByte(c)
-			inString = true
-		case '{', '[':
-			closing := byte('}')
-			if c == '[' {
-				closing = ']'
-			}
-			if i+1 < len(compact) && compact[i+1] == closing {
-				if out.Len()+2 > maxPrettyBytes {
-					return string(compact)
+			switch op.Kind {
+			case 1:
+				out.WriteByte('\n')
+				for d := int64(0); d < op.Depth; d++ {
+					out.WriteString("  ")
 				}
-				out.WriteByte(c)
-				out.WriteByte(closing)
-				i++
-				continue
+			case 2:
+				out.WriteByte('\n')
+				for d := int64(0); d < op.Depth; d++ {
+					out.WriteString("  ")
+				}
+				out.WriteByte(chunk[op.CopyEnd])
+			case 3:
+				out.WriteByte(' ')
 			}
-			if out.Len()+1 > maxPrettyBytes {
-				return string(compact)
-			}
-			out.WriteByte(c)
-			depth++
-			if !writeIndent(depth) {
-				return string(compact)
-			}
-		case '}', ']':
-			depth--
-			if depth < 0 {
-				return string(compact)
-			}
-			if !writeIndent(depth) {
-				return string(compact)
-			}
-			if out.Len()+1 > maxPrettyBytes {
-				return string(compact)
-			}
-			out.WriteByte(c)
-		case ',':
-			if out.Len()+1 > maxPrettyBytes {
-				return string(compact)
-			}
-			out.WriteByte(c)
-			if !writeIndent(depth) {
-				return string(compact)
-			}
-		case ':':
-			if out.Len()+2 > maxPrettyBytes {
-				return string(compact)
-			}
-			out.WriteString(": ")
-		default:
-			if out.Len()+1 > maxPrettyBytes {
-				return string(compact)
-			}
-			out.WriteByte(c)
 		}
+		inStr, esc, depth = res.InStrOut, res.EscOut, res.DepthOut
+		pos += int(res.ConsumedBytes)
 	}
 	return out.String()
 }
@@ -1115,72 +943,113 @@ func formatJSONBytesBounded(compact []byte, maxPrettyBytes int) string {
 func summarizeComplex(v any) string {
 	switch typed := v.(type) {
 	case map[string]any:
-		if len(typed) == 1 {
-			return "{1 key}"
+		if s, err := fariingest.TryIngestSummarizeComplex(true, false, int64(len(typed))); err == nil {
+			return s
 		}
-		return fmt.Sprintf("{%d keys}", len(typed))
 	case []any:
-		if len(typed) == 1 {
-			return "[1 item]"
+		if s, err := fariingest.TryIngestSummarizeComplex(false, true, int64(len(typed))); err == nil {
+			return s
 		}
-		return fmt.Sprintf("[%d items]", len(typed))
 	default:
-		return "object"
+		if s, err := fariingest.TryIngestSummarizeComplex(false, false, 0); err == nil {
+			return s
+		}
 	}
+	return "object"
+}
+
+func appendLoweredUTF8Chunks(dst []string, s string, withSep bool) []string {
+	low := strings.ToLower(s)
+	if low == "" {
+		return dst
+	}
+	if withSep {
+		dst = append(dst, " ")
+	}
+	for pos := 0; pos < len(low); {
+		end := pos + 1024
+		if end >= len(low) {
+			end = len(low)
+		} else {
+			for end > pos && !utf8.RuneStart(low[end]) {
+				end--
+			}
+			if end == pos {
+				end = pos + 1
+			}
+		}
+		dst = append(dst, low[pos:end])
+		pos = end
+	}
+	return dst
 }
 
 func buildSearchIndex(rep Report, source string, ver ReportVerification, fields []EvidenceField) string {
-	var b strings.Builder
-	b.WriteString(strings.ToLower(rep.Project))
-	b.WriteByte(' ')
-	b.WriteString(strings.ToLower(string(rep.Status)))
-	b.WriteByte(' ')
-	b.WriteString(strings.ToLower(string(ver.State)))
-	b.WriteByte(' ')
-	b.WriteString(strings.ToLower(ver.State.Label()))
+	headerFields := []string{
+		rep.Project, string(rep.Status), string(ver.State), ver.State.Label(),
+	}
 	if ver.SignerID != "" {
-		b.WriteByte(' ')
-		b.WriteString(strings.ToLower(ver.SignerID))
+		headerFields = append(headerFields, ver.SignerID)
 	}
-	b.WriteByte(' ')
-	b.WriteString(strings.ToLower(rep.Summary))
-	b.WriteByte(' ')
-	b.WriteString(strings.ToLower(source))
-	for _, f := range fields {
-		b.WriteByte(' ')
-		b.WriteString(strings.ToLower(f.Key))
-		if !f.IsComplex {
-			b.WriteByte(' ')
-			b.WriteString(strings.ToLower(truncateRunes(f.Value, 128)))
+	headerFields = append(headerFields, rep.Summary, source)
+	tokens := make([]string, 0, len(headerFields)*2)
+	for _, hf := range headerFields {
+		tokens = appendLoweredUTF8Chunks(tokens, hf, len(tokens) > 0)
+	}
+	var acc string
+	for start := 0; start < len(tokens) && utf8.RuneCountInString(acc) < maxSearchIndexRunes; start += 128 {
+		end := start + 128
+		if end > len(tokens) {
+			end = len(tokens)
 		}
-		if b.Len() >= maxSearchIndexRunes {
-			break
+		if next, err := fariingest.TryIngestSearchIndexAppendTokens(acc, tokens[start:end]); err == nil {
+			acc = next
 		}
 	}
-	return truncateRunes(b.String(), maxSearchIndexRunes)
+	for start := 0; start < len(fields) && utf8.RuneCountInString(acc) < maxSearchIndexRunes; start += 128 {
+		end := start + 128
+		if end > len(fields) {
+			end = len(fields)
+		}
+		batch := make([]fariingest.SearchFieldInF5, end-start)
+		for i, f := range fields[start:end] {
+			batch[i] = fariingest.SearchFieldInF5{
+				Key:       fitF5UTF8(strings.ToLower(f.Key), 256),
+				Val:       fitF5UTF8(strings.ToLower(f.Value), 1024),
+				IsComplex: f.IsComplex,
+			}
+		}
+		if next, ferr := fariingest.TryIngestSearchIndexAppendFields(acc, batch); ferr == nil {
+			acc = next
+		}
+	}
+	out, terr := fariingest.TryIngestTruncateRunes(acc, int64(maxSearchIndexRunes))
+	if terr != nil {
+		return acc
+	}
+	return out
 }
 
 func safeSnippet(data []byte) string {
 	if len(data) == 0 {
 		return ""
 	}
-	truncated := false
+	truncated := len(data) > maxSnippetBytes
 	raw := data
-	if len(raw) > maxSnippetBytes {
-		raw = raw[:maxSnippetBytes]
-		truncated = true
-	}
-	s := strings.ToValidUTF8(string(raw), "\uFFFD")
 	if truncated {
-		s += "… (truncated)"
+		raw = raw[:maxSnippetBytes]
 	}
-	return s
+	cleaned := fitF5UTF8(strings.ToValidUTF8(string(raw), "\uFFFD"), 4000)
+	if s, err := fariingest.TryIngestSafeSnippet(cleaned, truncated); err == nil {
+		return s
+	}
+	return cleaned
 }
 
 func truncateRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
-		return s
+	v, err := fariingest.TryIngestTruncateRunes(fitF5UTF8(s, 32768), int64(maxRunes))
+	if err != nil {
+		panic(err)
 	}
-	runes := []rune(s)
-	return string(runes[:maxRunes]) + "…"
+	return v
 }

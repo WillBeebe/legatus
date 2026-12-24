@@ -95,4 +95,12 @@ func TestValidateReport(t *testing.T) {
 	if code := run([]string{"--validate-report", dup, "--project", "legatus"}, &out, &errBuf); code == 0 {
 		t.Fatalf("expected duplicate key report to fail")
 	}
+
+	// Invalid UTF-8 in escapeHTMLNoQuotes must return error rather than "" (#185 #2).
+	if _, err := escapeHTMLNoQuotes(string([]byte{0xff, 0xfe, '<', 'a', '>'})); err == nil {
+		t.Fatal("expected escapeHTMLNoQuotes to fail closed on invalid UTF-8")
+	}
+	if got, err := escapeHTMLNoQuotes("catēna — isn’t <a&\"b\">"); err != nil || got != "catēna — isn’t &lt;a&amp;\"b\"&gt;" {
+		t.Fatalf("escapeHTMLNoQuotes unexpected: got=%q err=%v", got, err)
+	}
 }

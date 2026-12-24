@@ -16,12 +16,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/WillBeebe/legatus/internal/farirepro"
 )
 
 const (
@@ -413,110 +414,96 @@ func ParseSpeculumCapsule(source string, data []byte, maxDepth int, now time.Tim
 	if err := decodeStrictJSONStruct(manifestBytes, maxDepth, &manifest); err != nil {
 		return ReproductionRecord{}, fmt.Errorf("invalid manifest.json: %w", err)
 	}
-	if manifest.Schema != SchemaSpeculumCapsule {
-		return ReproductionRecord{}, fmt.Errorf("invalid manifest schema %q (expected %q)", manifest.Schema, SchemaSpeculumCapsule)
+	hdr, err := farirepro.TryReproValidateCapsuleHeader(
+		manifest.Schema, manifest.CapsuleID,
+		manifest.TreeSHA256, manifest.Verdict,
+		manifest.DisclosureMode,
+	)
+	if err != nil {
+		return ReproductionRecord{}, err
 	}
-	if strings.TrimSpace(manifest.CapsuleID) == "" {
-		return ReproductionRecord{}, errors.New("manifest missing capsule_id")
+	if !hdr.Ok {
+		return ReproductionRecord{}, errors.New(hdr.ErrorMsg)
 	}
-	if !isLowerHex64(manifest.TreeSHA256) {
-		return ReproductionRecord{}, fmt.Errorf("manifest has invalid tree_sha256 %q", manifest.TreeSHA256)
-	}
-	verdict := normalizeVerdict(manifest.Verdict)
-	if verdict == "" {
-		return ReproductionRecord{}, fmt.Errorf("manifest has invalid verdict %q", manifest.Verdict)
-	}
-	switch manifest.DisclosureMode {
-	case "full", "redacted", "encrypted":
-	default:
-		return ReproductionRecord{}, fmt.Errorf("manifest has invalid disclosure_mode %q", manifest.DisclosureMode)
-	}
+	verdict := hdr.NormalizedVerdict
 
-	// Verify tree_sha256 and strict ZIP presence with zero undeclared files.
 	sortedEntries := append([]capsuleEntry(nil), manifest.Entries...)
 	sort.Slice(sortedEntries, func(i, j int) bool {
 		return sortedEntries[i].Path < sortedEntries[j].Path
 	})
+	treeLines := make([]string, 0, len(sortedEntries))
+	var artifactName, artifactSHA string
+	var redactedCount, encryptedCount int
+	var prevPath string
+	for i, e := range sortedEntries {
+		step, serr := farirepro.TryReproValidateCapsuleEntryStep(farirepro.CapsuleEntryCheckIn{
+			Path: e.Path, Sha256: e.SHA256, Size: e.Size,
+			Redacted: e.Redacted, Encrypted: e.Encrypted,
+			EncryptedPath: e.EncryptedPath, EncryptedSha256: e.EncryptedSHA256,
+		}, i > 0, prevPath, manifest.DisclosureMode)
+		if serr != nil {
+			return ReproductionRecord{}, serr
+		}
+		if !step.Ok {
+			return ReproductionRecord{}, errors.New(step.ErrorMsg)
+		}
+		prevPath = e.Path
+		treeLines = append(treeLines, step.TreeLine)
+		if step.IsArtifact && artifactName == "" {
+			artifactName = step.ArtifactName
+			artifactSHA = step.ArtifactSha256
+		}
+		if step.IsRedacted {
+			redactedCount++
+		}
+		if step.IsEncrypted {
+			encryptedCount++
+		}
+	}
 
-	seenManifestPaths := make(map[string]struct{}, len(sortedEntries))
 	allowedZIPPaths := map[string]struct{}{
 		"manifest.json": {},
 	}
 	if _, hasSeal := files["seal.faris"]; hasSeal {
 		allowedZIPPaths["seal.faris"] = struct{}{}
 	}
-
-	treeLines := make([]string, 0, len(sortedEntries))
 	var redactedEntries, encryptedEntries []capsuleEntry
-	for _, e := range sortedEntries {
-		if err := validateCapsuleRelPath(e.Path); err != nil {
-			return ReproductionRecord{}, fmt.Errorf("manifest entry path %q invalid: %w", e.Path, err)
-		}
-		if e.Path == "manifest.json" || e.Path == "seal.faris" {
-			return ReproductionRecord{}, fmt.Errorf("manifest entries must not include %q", e.Path)
-		}
-		if _, dup := seenManifestPaths[e.Path]; dup {
-			return ReproductionRecord{}, fmt.Errorf("duplicate manifest entry %q", e.Path)
-		}
-		seenManifestPaths[e.Path] = struct{}{}
-		if e.Redacted && e.Encrypted {
-			return ReproductionRecord{}, fmt.Errorf("manifest entry %q cannot be both redacted and encrypted", e.Path)
-		}
-		if !isLowerHex64(e.SHA256) {
-			return ReproductionRecord{}, fmt.Errorf("manifest entry %q has invalid sha256", e.Path)
-		}
-		if e.Size < 0 {
-			return ReproductionRecord{}, fmt.Errorf("manifest entry %q has negative size", e.Path)
-		}
-
-		var stateToken string
+	for _, ce := range sortedEntries {
 		switch {
-		case e.Redacted:
-			stateToken = "redacted"
-			if _, exists := files[e.Path]; exists {
-				return ReproductionRecord{}, fmt.Errorf("redacted entry %q must not be present in ZIP", e.Path)
+		case ce.Redacted:
+			if _, exists := files[ce.Path]; exists {
+				return ReproductionRecord{}, fmt.Errorf("redacted entry %q must not be present in ZIP", ce.Path)
 			}
-			redactedEntries = append(redactedEntries, e)
-		case e.Encrypted:
-			if e.EncryptedPath != e.Path+".farix" {
-				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q has invalid encrypted_path %q", e.Path, e.EncryptedPath)
+			redactedEntries = append(redactedEntries, ce)
+		case ce.Encrypted:
+			if _, exists := files[ce.Path]; exists {
+				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q must not expose plaintext in ZIP", ce.Path)
 			}
-			if !isLowerHex64(e.EncryptedSHA256) {
-				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q has invalid encrypted_sha256", e.Path)
-			}
-			if _, exists := files[e.Path]; exists {
-				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q must not expose plaintext in ZIP", e.Path)
-			}
-			encBytes, exists := files[e.EncryptedPath]
+			encBytes, exists := files[ce.EncryptedPath]
 			if !exists {
-				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q missing ZIP file %q", e.Path, e.EncryptedPath)
+				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q missing ZIP file %q", ce.Path, ce.EncryptedPath)
 			}
 			if len(encBytes) < len(farixMagic) || string(encBytes[:len(farixMagic)]) != farixMagic {
-				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q does not start with FARIX magic", e.EncryptedPath)
+				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q does not start with FARIX magic", ce.EncryptedPath)
 			}
-			gotEncSHA := sha256HexBytes(encBytes)
-			if subtle.ConstantTimeCompare([]byte(gotEncSHA), []byte(e.EncryptedSHA256)) != 1 {
-				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q SHA-256 mismatch", e.EncryptedPath)
+			if subtle.ConstantTimeCompare([]byte(sha256HexBytes(encBytes)), []byte(ce.EncryptedSHA256)) != 1 {
+				return ReproductionRecord{}, fmt.Errorf("encrypted entry %q SHA-256 mismatch", ce.EncryptedPath)
 			}
-			allowedZIPPaths[e.EncryptedPath] = struct{}{}
-			stateToken = "encrypted:" + e.EncryptedSHA256
-			encryptedEntries = append(encryptedEntries, e)
+			allowedZIPPaths[ce.EncryptedPath] = struct{}{}
+			encryptedEntries = append(encryptedEntries, ce)
 		default:
-			stateToken = "present"
-			b, exists := files[e.Path]
+			b, exists := files[ce.Path]
 			if !exists {
-				return ReproductionRecord{}, fmt.Errorf("manifest entry %q missing from ZIP", e.Path)
+				return ReproductionRecord{}, fmt.Errorf("manifest entry %q missing from ZIP", ce.Path)
 			}
-			if int64(len(b)) != e.Size {
-				return ReproductionRecord{}, fmt.Errorf("manifest entry %q size mismatch (got %d, want %d)", e.Path, len(b), e.Size)
+			if int64(len(b)) != ce.Size {
+				return ReproductionRecord{}, fmt.Errorf("manifest entry %q size mismatch (got %d, want %d)", ce.Path, len(b), ce.Size)
 			}
-			gotSHA := sha256HexBytes(b)
-			if subtle.ConstantTimeCompare([]byte(gotSHA), []byte(e.SHA256)) != 1 {
-				return ReproductionRecord{}, fmt.Errorf("manifest entry %q SHA-256 mismatch", e.Path)
+			if subtle.ConstantTimeCompare([]byte(sha256HexBytes(b)), []byte(ce.SHA256)) != 1 {
+				return ReproductionRecord{}, fmt.Errorf("manifest entry %q SHA-256 mismatch", ce.Path)
 			}
-			allowedZIPPaths[e.Path] = struct{}{}
+			allowedZIPPaths[ce.Path] = struct{}{}
 		}
-		treeLines = append(treeLines, fmt.Sprintf("%s:%s:%d:%s", e.Path, e.SHA256, e.Size, stateToken))
 	}
 
 	// Reject any undeclared ZIP files.
@@ -533,9 +520,6 @@ func ParseSpeculumCapsule(source string, data []byte, maxDepth int, now time.Tim
 	}
 
 	// Verify disclosure/redactions.json when selective disclosure is active.
-	if manifest.DisclosureMode == "full" && (len(redactedEntries) > 0 || len(encryptedEntries) > 0) {
-		return ReproductionRecord{}, errors.New("full disclosure capsule must not contain redacted or encrypted entries")
-	}
 	var disclosurePolicyMode string
 	if manifest.DisclosureMode != "full" || len(redactedEntries) > 0 || len(encryptedEntries) > 0 {
 		redBytes, exists := files["disclosure/redactions.json"]
@@ -590,6 +574,8 @@ func ParseSpeculumCapsule(source string, data []byte, maxDepth int, now time.Tim
 		Source:               source,
 		Project:              "speculum",
 		IngestedAt:           now.UTC().Format(time.RFC3339),
+		ArtifactName:         artifactName,
+		ArtifactSHA256:       artifactSHA,
 		SourceRevision:       manifest.SourceRevision,
 		RecipeDigest:         manifest.RecipeDigest,
 		Method:               firstNonEmpty(manifest.Method, "byte"),
@@ -601,26 +587,14 @@ func ParseSpeculumCapsule(source string, data []byte, maxDepth int, now time.Tim
 		TreeSHA256:           manifest.TreeSHA256,
 		DisclosureMode:       manifest.DisclosureMode,
 		DisclosurePolicyMode: disclosurePolicyMode,
-		RedactedCount:        len(redactedEntries),
-		EncryptedCount:       len(encryptedEntries),
+		RedactedCount:        redactedCount,
+		EncryptedCount:       encryptedCount,
 		EntryCount:           len(sortedEntries),
 		SealSignerID:         sealSignerID,
 		SealVerified:         sealVerified,
 		TimestampUTC:         manifest.CreatedAtUTC,
 		ExpiresAtUTC:         firstNonEmpty(manifest.ExpiresAtUTC, sealExpiresAt),
 		ReportKind:           SchemaSpeculumCapsule,
-	}
-
-	// Extract artifact name & digest from manifest entries if present.
-	for _, e := range sortedEntries {
-		if strings.HasPrefix(e.Path, "artifacts/") {
-			if rec.ArtifactName == "" {
-				rec.ArtifactName = strings.TrimPrefix(e.Path, "artifacts/")
-			}
-			if rec.ArtifactSHA256 == "" {
-				rec.ArtifactSHA256 = e.SHA256
-			}
-		}
 	}
 
 	// Parse inner verdict/comparison.json and enforce verdict agreement with manifest.
@@ -680,7 +654,9 @@ func ParseSpeculumCapsule(source string, data []byte, maxDepth int, now time.Tim
 	}
 
 	if rec.Summary == "" {
-		rec.Summary = fmt.Sprintf("Speculum capsule %s (%s · %s disclosure)", rec.CapsuleID, rec.Verdict, rec.DisclosureMode)
+		if s, err := farirepro.TryReproBuildCapsuleSummary(fitF5UTF8(rec.CapsuleID, 256), fitF5UTF8(rec.Verdict, 64), fitF5UTF8(rec.DisclosureMode, 64)); err == nil {
+			rec.Summary = s
+		}
 	}
 	finalizeReproductionRecord(&rec, now)
 	return rec, nil
@@ -689,125 +665,65 @@ func ParseSpeculumCapsule(source string, data []byte, maxDepth int, now time.Tim
 // verifyFarisSeal verifies a .faris Ed25519 signature file over manifestBytes per
 // fari/file/signed/v1 wire layout using pure Go stdlib.
 func verifyFarisSeal(raw, manifestBytes []byte, maxDepth int) (farisSignedHeader, error) {
-	// Minimum size: 8(magic) + 2(flags) + 2(reserved) + 4(hdrLen) + 1(hdr) + 8(payLen) + 64(sig) + 32(footer) = 121
-	if len(raw) < 121 {
-		return farisSignedHeader{}, errors.New("faris file truncated")
+	var flags uint16
+	var reserved uint16
+	var headerLen uint32
+	var payloadLen uint64
+	var footerOK, magicOK bool
+	if len(raw) >= 121 {
+		magicOK = string(raw[:8]) == farisMagic
+		wantFooter := sha256.Sum256(raw[:len(raw)-32])
+		footerOK = subtle.ConstantTimeCompare(wantFooter[:], raw[len(raw)-32:]) == 1
+		flags = binary.BigEndian.Uint16(raw[8:10])
+		reserved = binary.BigEndian.Uint16(raw[10:12])
+		headerLen = binary.BigEndian.Uint32(raw[12:16])
+		if uint64(16)+uint64(headerLen)+8 <= uint64(len(raw)) {
+			payloadLen = binary.BigEndian.Uint64(raw[16+int(headerLen) : 24+int(headerLen)])
+		}
 	}
-	if string(raw[:8]) != farisMagic {
-		return farisSignedHeader{}, errors.New("invalid FARIS magic")
+	fchk, ferr := farirepro.TryReproCheckFarisFraming(farirepro.FarisFramingInF5{
+		RawLen: int64(len(raw)), MagicOk: magicOK, FooterOk: footerOK, Flags: int64(flags), Reserved: int64(reserved),
+		HeaderLen: int64(headerLen), MaxHeaderBytes: maxFarisHeaderBytes, PayloadLen: int64(payloadLen), MaxEntryBytes: maxCapsuleEntryBytes,
+	})
+	if ferr != nil {
+		return farisSignedHeader{}, ferr
 	}
-	// Constant-time footer SHA-256 check over raw[:len-32].
-	wantFooter := sha256.Sum256(raw[:len(raw)-32])
-	gotFooter := raw[len(raw)-32:]
-	if subtle.ConstantTimeCompare(wantFooter[:], gotFooter) != 1 {
-		return farisSignedHeader{}, errors.New("faris footer SHA-256 mismatch")
-	}
-
-	flags := binary.BigEndian.Uint16(raw[8:10])
-	if flags != farisFlagEmbedded && flags != farisFlagDetached {
-		return farisSignedHeader{}, fmt.Errorf("unsupported faris flags 0x%04x", flags)
-	}
-	reserved := binary.BigEndian.Uint16(raw[10:12])
-	if reserved != 0 {
-		return farisSignedHeader{}, fmt.Errorf("non-zero faris reserved field 0x%04x", reserved)
-	}
-	headerLen := binary.BigEndian.Uint32(raw[12:16])
-	if headerLen == 0 || headerLen > maxFarisHeaderBytes {
-		return farisSignedHeader{}, fmt.Errorf("invalid faris header length %d", headerLen)
+	if !fchk.Ok {
+		return farisSignedHeader{}, errors.New(fchk.ErrorMsg)
 	}
 	pos := 16
-	if uint64(pos)+uint64(headerLen)+8+64+32 > uint64(len(raw)) {
-		return farisSignedHeader{}, errors.New("faris header exceeds file bounds")
-	}
 	headerBytes := raw[pos : pos+int(headerLen)]
-	pos += int(headerLen)
-
-	payloadLen := binary.BigEndian.Uint64(raw[pos : pos+8])
-	pos += 8
-	if flags == farisFlagDetached && payloadLen != 0 {
-		return farisSignedHeader{}, errors.New("detached faris file must have payload_len == 0")
-	}
-	if payloadLen > maxCapsuleEntryBytes {
-		return farisSignedHeader{}, fmt.Errorf("faris payload length %d exceeds limit", payloadLen)
-	}
-	if uint64(pos)+payloadLen+64+32 != uint64(len(raw)) {
-		return farisSignedHeader{}, errors.New("faris payload length does not match exact file EOF")
-	}
+	pos += int(headerLen) + 8
 	payload := raw[pos : pos+int(payloadLen)]
-	pos += int(payloadLen)
-	signature := raw[pos : pos+64]
+	signature := raw[pos+int(payloadLen) : pos+int(payloadLen)+64]
 
 	var hdr farisSignedHeader
 	if err := decodeStrictJSONStruct(headerBytes, maxDepth, &hdr); err != nil {
 		return farisSignedHeader{}, fmt.Errorf("invalid faris signed header: %w", err)
 	}
-	if hdr.Schema != farisSignedSchema {
-		return farisSignedHeader{}, fmt.Errorf("invalid faris header schema %q", hdr.Schema)
-	}
-	switch hdr.ContentKind {
-	case "fari", "farib", "raw", "speculum-capsule", "attestation":
-	default:
-		return farisSignedHeader{}, fmt.Errorf("invalid faris content_kind %q", hdr.ContentKind)
-	}
-	if err := hdr.SignerPublic.validate(); err != nil {
-		return farisSignedHeader{}, fmt.Errorf("invalid faris signer_public: %w", err)
-	}
-	derivedID := hdr.SignerPublic.id()
-	if subtle.ConstantTimeCompare([]byte(derivedID), []byte(hdr.SignerID)) != 1 {
-		return farisSignedHeader{}, errors.New("faris signer_id does not match signer_public")
-	}
-	derivedEdSHA := sha256HexBytes(hdr.SignerPublic.Signing)
-	if subtle.ConstantTimeCompare([]byte(derivedEdSHA), []byte(hdr.SignerEd25519SHA256)) != 1 {
-		return farisSignedHeader{}, errors.New("faris signer_ed25519_sha256 does not match signer_public")
-	}
-	if !isLowerHex64(hdr.ContentSHA256) {
-		return farisSignedHeader{}, errors.New("invalid faris content_sha256")
-	}
-	manifestSHA := sha256HexBytes(manifestBytes)
-	if subtle.ConstantTimeCompare([]byte(manifestSHA), []byte(hdr.ContentSHA256)) != 1 {
-		return farisSignedHeader{}, errors.New("faris content_sha256 does not match manifest.json")
-	}
-	if hdr.ContentSize != int64(len(manifestBytes)) {
-		return farisSignedHeader{}, fmt.Errorf("faris content_size %d does not match manifest.json (%d)", hdr.ContentSize, len(manifestBytes))
-	}
-	if flags == farisFlagEmbedded && !bytes.Equal(payload, manifestBytes) {
-		return farisSignedHeader{}, errors.New("embedded faris payload does not match manifest.json")
-	}
-
-	// Validate timestamps and optional retention window invariants.
-	createdAt, ok := parseRFC3339Time(hdr.CreatedAtUTC)
-	if !ok {
-		return farisSignedHeader{}, errors.New("faris header has invalid created_at_utc")
-	}
-	if hdr.ExpiresAtUTC != "" {
-		exp, ok := parseRFC3339Time(hdr.ExpiresAtUTC)
-		if !ok || !exp.After(createdAt) {
-			return farisSignedHeader{}, errors.New("faris header has invalid expires_at_utc")
-		}
-	}
+	pubOK := hdr.SignerPublic.validate() == nil
+	idOK := pubOK && subtle.ConstantTimeCompare([]byte(hdr.SignerPublic.id()), []byte(hdr.SignerID)) == 1
+	edOK := pubOK && subtle.ConstantTimeCompare([]byte(sha256HexBytes(hdr.SignerPublic.Signing)), []byte(hdr.SignerEd25519SHA256)) == 1
+	shaOK := subtle.ConstantTimeCompare([]byte(sha256HexBytes(manifestBytes)), []byte(hdr.ContentSHA256)) == 1
+	var retMode, retMin, retMax string
 	if hdr.Retention != nil {
-		switch hdr.Retention.Mode {
-		case "ephemeral", "standard", "archival", "pinned":
-		default:
-			return farisSignedHeader{}, fmt.Errorf("invalid faris retention mode %q", hdr.Retention.Mode)
-		}
-		var minT, maxT time.Time
-		var hasMin, hasMax bool
-		if hdr.Retention.MinRetainUntilUTC != "" {
-			minT, hasMin = parseRFC3339Time(hdr.Retention.MinRetainUntilUTC)
-			if !hasMin {
-				return farisSignedHeader{}, errors.New("invalid retention min_retain_until_utc")
-			}
-		}
-		if hdr.Retention.MaxRetainUntilUTC != "" {
-			maxT, hasMax = parseRFC3339Time(hdr.Retention.MaxRetainUntilUTC)
-			if !hasMax || maxT.Before(createdAt) {
-				return farisSignedHeader{}, errors.New("invalid retention max_retain_until_utc")
-			}
-		}
-		if hasMin && hasMax && minT.After(maxT) {
-			return farisSignedHeader{}, errors.New("retention min_retain_until_utc exceeds max_retain_until_utc")
-		}
+		retMode, retMin, retMax = hdr.Retention.Mode, hdr.Retention.MinRetainUntilUTC, hdr.Retention.MaxRetainUntilUTC
+	}
+	mchk, merr := farirepro.TryReproCheckFarisHeaderMeta(farirepro.FarisHeaderMetaInF5{
+		Schema: fitF5UTF8(hdr.Schema, 128), ContentKind: fitF5UTF8(hdr.ContentKind, 64),
+		SignerPubOk: pubOK, SignerIdOk: idOK, SignerEdOk: edOK,
+		ContentSha: fitF5UTF8(hdr.ContentSHA256, 128), ContentShaOk: shaOK,
+		ContentSize: hdr.ContentSize, ManifestSize: int64(len(manifestBytes)),
+		IsEmbedded: flags == farisFlagEmbedded, PayloadEq: bytes.Equal(payload, manifestBytes),
+		CreatedAtUtc: fitF5UTF8(hdr.CreatedAtUTC, 128), ExpiresAtUtc: fitF5UTF8(hdr.ExpiresAtUTC, 128),
+		HasRetention: hdr.Retention != nil, RetMode: fitF5UTF8(retMode, 64),
+		RetMinUtc: fitF5UTF8(retMin, 128), RetMaxUtc: fitF5UTF8(retMax, 128),
+	})
+	if merr != nil {
+		return farisSignedHeader{}, merr
+	}
+	if !mchk.Ok {
+		return farisSignedHeader{}, errors.New(mchk.ErrorMsg)
 	}
 
 	// Build exact Ed25519 signing input per fari/file/signed/v1 spec.
@@ -836,22 +752,12 @@ func verifyFarisSeal(raw, manifestBytes []byte, maxDepth int) (farisSignedHeader
 }
 
 func validateCapsuleRelPath(p string) error {
-	if p == "" {
-		return errors.New("empty path")
+	chk, err := farirepro.TryReproValidateCapsuleRelPath(p)
+	if err != nil {
+		return err
 	}
-	if strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
-		return errors.New("absolute or directory path not allowed")
-	}
-	if strings.ContainsAny(p, "\\\x00") {
-		return errors.New("backslash or NUL byte not allowed")
-	}
-	if path.Clean(p) != p {
-		return errors.New("non-canonical path")
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return errors.New("path traversal segment not allowed")
-		}
+	if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	return nil
 }
@@ -905,16 +811,8 @@ func decodeStrictJSONMap(raw []byte, maxDepth int) (map[string]any, error) {
 }
 
 func isLowerHex64(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return false
-		}
-	}
-	return true
+	ok, err := farirepro.TryReproIsLowerHex64(fitF5UTF8(s, 128))
+	return err == nil && ok
 }
 
 func sha256HexBytes(b []byte) string {

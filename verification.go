@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/WillBeebe/legatus/internal/fariingest"
 )
 
 // VerificationMapSchema identifies a trusted local verification manifest
@@ -140,14 +142,12 @@ func ParseVerificationMap(raw []byte) (VerificationMap, error) {
 		return VerificationMap{}, fmt.Errorf("unsupported verification map schema %q (expected %q)", vm.Schema, VerificationMapSchema)
 	}
 	for i, e := range vm.Entries {
-		if !e.State.Valid() {
-			return VerificationMap{}, fmt.Errorf("verification map entry %d has invalid state %q", i, e.State)
+		chk, err := fariingest.TryIngestValidateVerEntry(int64(i), fitF5UTF8(string(e.State), 64), fitF5UTF8(e.ReportSHA256, 128), e.ReportSize)
+		if err != nil {
+			return VerificationMap{}, err
 		}
-		if e.ReportSHA256 != "" && !isLowerHex64(e.ReportSHA256) {
-			return VerificationMap{}, fmt.Errorf("verification map entry %d has invalid report_sha256 %q", i, e.ReportSHA256)
-		}
-		if e.ReportSize < 0 {
-			return VerificationMap{}, fmt.Errorf("verification map entry %d has negative report_size", i)
+		if !chk.Ok {
+			return VerificationMap{}, errors.New(chk.ErrorMsg)
 		}
 	}
 	return vm, nil
@@ -194,46 +194,70 @@ func resolveReportVerification(in Input, rawSHA256 string, sizeBytes int64, sour
 	if in.Verification != nil {
 		return validateMatchedVerification(*in.Verification, rawSHA256, sizeBytes)
 	}
-	if matches := idx.byDigest[rawSHA256]; len(matches) > 0 {
-		first := validateMatchedVerification(matches[0], rawSHA256, sizeBytes)
-		for _, other := range matches[1:] {
-			v := validateMatchedVerification(other, rawSHA256, sizeBytes)
-			if v.State != first.State || v.PacketID != first.PacketID {
-				return ReportVerification{
-					State:        VerificationInvalid,
-					Source:       source,
-					ReportSHA256: rawSHA256,
-					ReportSize:   sizeBytes,
-					FailureCode:  "conflict",
-					Detail:       "conflicting verification entries for the same report digest",
-				}
-			}
-		}
-		return first
-	}
-	if s := strings.TrimSpace(source); s != "" {
-		clean := filepath.Clean(s)
-		if srcMatches := idx.bySource[clean]; len(srcMatches) > 0 {
-			for _, m := range srcMatches {
-				if m.ReportSHA256 != "" && m.ReportSHA256 != rawSHA256 {
-					return ReportVerification{
-						State:        VerificationInvalid,
-						Source:       source,
-						ReportSHA256: rawSHA256,
-						ReportSize:   sizeBytes,
-						FailureCode:  "digest_mismatch",
-						Detail:       "report bytes changed after verification (raw SHA-256 mismatch)",
-					}
-				}
-			}
+	failClosed := func(err error) ReportVerification {
+		return ReportVerification{
+			State:        VerificationInvalid,
+			Source:       source,
+			ReportSHA256: rawSHA256,
+			ReportSize:   sizeBytes,
+			FailureCode:  "verification_error",
+			Detail:       err.Error(),
 		}
 	}
-	return ReportVerification{
-		State:        VerificationUnsigned,
-		Source:       source,
-		ReportSHA256: rawSHA256,
-		ReportSize:   sizeBytes,
-		Detail:       "no verified signature attached",
+	rawSHA := fitF5UTF8(rawSHA256, 128)
+	var st fariingest.VerFoldStateF5
+	matches := idx.byDigest[rawSHA256]
+	for start := 0; start < len(matches); start += 64 {
+		end := start + 64
+		if end > len(matches) {
+			end = len(matches)
+		}
+		chunk := make([]fariingest.VerMatchInF5, end-start)
+		for i, m := range matches[start:end] {
+			chunk[i] = fariingest.VerMatchInF5{
+				State: fitF5UTF8(string(m.State), 64), PacketId: fitF5UTF8(m.PacketID, 128),
+				ReportSha256: fitF5UTF8(m.ReportSHA256, 128), ReportSize: m.ReportSize,
+			}
+		}
+		next, err := fariingest.TryIngestVerFoldDigestChunk(st, chunk, rawSHA, sizeBytes)
+		if err != nil {
+			return failClosed(err)
+		}
+		st = next
+	}
+	if len(matches) == 0 {
+		if s := strings.TrimSpace(source); s != "" {
+			srcEntries := idx.bySource[filepath.Clean(s)]
+			for start := 0; start < len(srcEntries); start += 64 {
+				end := start + 64
+				if end > len(srcEntries) {
+					end = len(srcEntries)
+				}
+				srcShas := make([]string, end-start)
+				for i, m := range srcEntries[start:end] {
+					srcShas[i] = fitF5UTF8(m.ReportSHA256, 128)
+				}
+				next, err := fariingest.TryIngestVerFoldSourceChunk(st, srcShas, rawSHA)
+				if err != nil {
+					return failClosed(err)
+				}
+				st = next
+			}
+		}
+	}
+	dec, err := fariingest.TryIngestVerFinalize(st)
+	if err != nil {
+		return failClosed(err)
+	}
+	switch dec.Kind {
+	case "matched":
+		rv := matches[dec.MatchedIdx]
+		rv.ReportSHA256, rv.ReportSize = rawSHA256, sizeBytes
+		return rv
+	case "unsigned":
+		return ReportVerification{State: VerificationUnsigned, Source: source, ReportSHA256: rawSHA256, ReportSize: sizeBytes, Detail: dec.Detail}
+	default:
+		return ReportVerification{State: VerificationInvalid, Source: source, ReportSHA256: rawSHA256, ReportSize: sizeBytes, FailureCode: dec.FailureCode, Detail: dec.Detail}
 	}
 }
 

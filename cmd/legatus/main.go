@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/WillBeebe/legatus"
+	"github.com/WillBeebe/legatus/internal/faricli"
 )
 
 const (
@@ -30,7 +31,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	switch args[0] {
+	subCmd, err := faricli.TryLegatusCliSubcommandValid(fitF5Len32(args[0]))
+	if err != nil {
+		subCmd = "unknown"
+	}
+	switch subCmd {
 	case "demo":
 		return runDemo(args[1:], stdout, stderr)
 	case "render":
@@ -39,7 +44,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runRepro(args[1:], stdin, stdout, stderr)
 	case "validate":
 		return runValidate(args[1:], stdin, stdout, stderr)
-	case "help", "-h", "--help":
+	case "help":
 		printUsage(stdout)
 		return exitOK
 	default:
@@ -47,6 +52,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		printUsage(stderr)
 		return exitUsage
 	}
+}
+
+func fitF5Len32(s string) string {
+	if len(s) <= 32 {
+		return s
+	}
+	return ""
 }
 
 func printUsage(w io.Writer) {
@@ -171,17 +183,16 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	if outPath != "" && outAlias != "" && outPath != outAlias {
-		fmt.Fprintf(stderr, "legatus render: conflicting -out (%q) and -o (%q) values\n", outPath, outAlias)
+	resOut, err := faricli.TryLegatusCliResolveOut(outPath, outAlias, true, "render")
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus render: %v\n", err)
 		return exitUsage
 	}
-	if outPath == "" {
-		outPath = outAlias
-	}
-	if strings.TrimSpace(outPath) == "" {
-		fmt.Fprintln(stderr, "legatus render: missing required -out <file.html> flag")
+	if resOut.ExitCode != 0 {
+		fmt.Fprintln(stderr, resOut.ErrorMsg)
 		return exitUsage
 	}
+	outPath = resOut.ResolvedOut
 
 	dedupePolicy, err := legatus.ParseDedupePolicy(dedupeRaw)
 	if err != nil {
@@ -251,24 +262,19 @@ func runRender(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	reproSuffix := ""
-	if data.ReproductionSummary != nil && data.ReproductionSummary.Total > 0 {
-		reproSuffix = fmt.Sprintf(", %d reproduction(s)", data.ReproductionSummary.Total)
+	reproTot := 0
+	if data.ReproductionSummary != nil {
+		reproTot = data.ReproductionSummary.Total
 	}
-	fmt.Fprintf(
-		stdout,
-		"Rendered %s (%d bytes): %d valid (%d ok, %d attention, %d error), %d duplicate, %d invalid%s [fleet=%s]\n",
-		outPath,
-		len(htmlBytes),
-		data.Counts.Valid,
-		data.Counts.OK,
-		data.Counts.Attention,
-		data.Counts.Error,
-		data.Counts.Duplicates,
-		data.Counts.Invalid,
-		reproSuffix,
-		data.FleetStatus,
-	)
+	if line, err := faricli.TryLegatusCliFormatRenderSummary(
+		outPath, int64(len(htmlBytes)), int64(data.Counts.Valid), int64(data.Counts.OK),
+		int64(data.Counts.Attention), int64(data.Counts.Error), int64(data.Counts.Duplicates),
+		int64(data.Counts.Invalid), int64(reproTot), string(data.FleetStatus),
+	); err == nil {
+		fmt.Fprintln(stdout, line)
+	} else {
+		fmt.Fprintf(stdout, "Rendered %s (%d bytes)\n", outPath, len(htmlBytes))
+	}
 	return exitOK
 }
 
@@ -303,15 +309,23 @@ func runRepro(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return exitUsage
 	}
-	if outPath != "" && outAlias != "" && outPath != outAlias {
-		fmt.Fprintf(stderr, "legatus repro: conflicting -out (%q) and -o (%q) values\n", outPath, outAlias)
+	resOut, err := faricli.TryLegatusCliResolveOut(outPath, outAlias, false, "repro")
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus repro: %v\n", err)
 		return exitUsage
 	}
-	if outPath == "" {
-		outPath = outAlias
+	if resOut.ExitCode != 0 {
+		fmt.Fprintln(stderr, resOut.ErrorMsg)
+		return exitUsage
 	}
-	if format != "json" && format != "text" {
-		fmt.Fprintf(stderr, "legatus repro: invalid -format %q (allowed: json, text)\n", format)
+	outPath = resOut.ResolvedOut
+	fc, err := faricli.TryLegatusCliCheckFormat(format, "repro")
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus repro: %v\n", err)
+		return exitUsage
+	}
+	if fc.ExitCode != 0 {
+		fmt.Fprintln(stderr, fc.ErrorMsg)
 		return exitUsage
 	}
 
@@ -374,44 +388,39 @@ func runRepro(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	case "text":
 		reproTotal := 0
-		if data.ReproductionSummary != nil {
-			reproTotal = data.ReproductionSummary.Total
-		}
-		fmt.Fprintf(stdout, "Speculum Reproductions: %d evaluation(s), %d historical target(s), %d invalid [fleet=%s]\n",
-			reproTotal, len(data.HistoricalComparisons), data.Counts.Invalid, data.FleetStatus)
+		var rep, mm, unv, unav, inc, stale, exp, rev, qmet int64
+		hasSum := data.ReproductionSummary != nil
 		if s := data.ReproductionSummary; s != nil {
-			fmt.Fprintf(stdout, "  Verdicts: reproduced=%d signed_mismatch=%d unverifiable=%d unavailable=%d inconclusive=%d stale=%d expired=%d revoked=%d quorum_met=%d\n",
-				s.Reproduced, s.SignedMismatch, s.Unverifiable, s.Unavailable, s.Inconclusive, s.Stale, s.Expired, s.Revoked, s.QuorumMet)
+			reproTotal = s.Total
+			rep, mm, unv, unav, inc, stale, exp, rev, qmet = int64(s.Reproduced), int64(s.SignedMismatch), int64(s.Unverifiable), int64(s.Unavailable), int64(s.Inconclusive), int64(s.Stale), int64(s.Expired), int64(s.Revoked), int64(s.QuorumMet)
+		}
+		if st, err := faricli.TryLegatusCliFormatReproSummary(
+			int64(reproTotal), int64(len(data.HistoricalComparisons)), int64(data.Counts.Invalid),
+			string(data.FleetStatus), hasSum, rep, mm, unv, unav, inc, stale, exp, rev, qmet,
+		); err == nil {
+			fmt.Fprintln(stdout, st.HeaderLine)
+			if st.VerdictLine != "" {
+				fmt.Fprintln(stdout, st.VerdictLine)
+			}
 		}
 		for _, r := range data.Reproductions {
-			fmt.Fprintf(stdout, "  [%s] %s mode=%s source=%s", r.VerdictLabel(), r.DisplayTarget(), r.Method, r.Source)
-			if r.HasQuorum() {
-				fmt.Fprintf(stdout, " quorum=%d/%d", r.QuorumK, r.QuorumN)
+			if row, err := faricli.TryLegatusCliFormatReproRow(faricli.ReproRowInF5{
+				VerdictLabel: fitCLIUTF8(r.VerdictLabel(), 64), DisplayTarget: fitCLIUTF8(r.DisplayTarget(), 1024), Method: fitCLIUTF8(r.Method, 128),
+				Source: fitCLIUTF8(r.Source, 1024), HasQuorum: r.HasQuorum(), QuorumK: int64(r.QuorumK), QuorumN: int64(r.QuorumN),
+				IndependenceBadge: fitCLIUTF8(r.IndependenceBadge(), 512), DisclosureBadge: fitCLIUTF8(r.DisclosureBadge(), 512),
+			}); err == nil {
+				fmt.Fprintln(stdout, row)
 			}
-			if b := r.IndependenceBadge(); b != "" {
-				fmt.Fprintf(stdout, " independence=%q", b)
-			}
-			if d := r.DisclosureBadge(); d != "" {
-				fmt.Fprintf(stdout, " disclosure=%q", d)
-			}
-			fmt.Fprintln(stdout)
 		}
 		for _, h := range data.HistoricalComparisons {
-			fmt.Fprintf(stdout, "  HISTORY %s (rev=%s): %d run(s), transition=%s, latest=%s",
-				h.ArtifactName, h.SourceRevision, h.RunCount, h.Transition, h.LatestVerdict)
-			if h.DigestFlip {
-				fmt.Fprintf(stdout, " DIGEST_FLIP(%d)", h.DigestFlipCount)
+			if row, err := faricli.TryLegatusCliFormatHistRow(faricli.HistRowInF5{
+				ArtifactName: fitCLIUTF8(h.ArtifactName, 1024), SourceRevision: fitCLIUTF8(h.SourceRevision, 256), RunCount: int64(h.RunCount),
+				Transition: fitCLIUTF8(h.Transition, 64), LatestVerdict: fitCLIUTF8(h.LatestVerdict, 64), DigestFlip: h.DigestFlip,
+				DigestFlipCount: int64(h.DigestFlipCount), StateRegression: h.StateRegression,
+				MethodChanged: h.MethodChanged, EnvChanged: h.EnvironmentChanged,
+			}); err == nil {
+				fmt.Fprintln(stdout, row)
 			}
-			if h.StateRegression {
-				fmt.Fprintf(stdout, " REGRESSION")
-			}
-			if h.MethodChanged {
-				fmt.Fprintf(stdout, " METHOD_CHANGED")
-			}
-			if h.EnvironmentChanged {
-				fmt.Fprintf(stdout, " ENV_CHANGED")
-			}
-			fmt.Fprintln(stdout)
 		}
 		for _, inv := range data.Invalid {
 			fmt.Fprintf(stdout, "  INVALID [%s] %s: %s\n", inv.Code, inv.Provenance.Source, inv.Message)
@@ -428,18 +437,15 @@ func runRepro(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func buildReproAgentReport(data legatus.DashboardData, outPath string, htmlBytes []byte) (legatus.Report, error) {
-	status := legatus.StatusOK
-	if data.FleetStatus == legatus.FleetError || data.Counts.Invalid > 0 {
-		if data.ReproductionSummary == nil || data.ReproductionSummary.Total == 0 {
-			status = legatus.StatusError
-		} else if data.FleetStatus == legatus.FleetError {
-			status = legatus.StatusError
-		} else {
-			status = legatus.StatusAttention
-		}
-	} else if data.FleetStatus == legatus.FleetAttention {
-		status = legatus.StatusAttention
+	reproTotal := 0
+	if data.ReproductionSummary != nil {
+		reproTotal = data.ReproductionSummary.Total
 	}
+	statusStr, err := faricli.TryLegatusCliReproSelfStatus(string(data.FleetStatus), int64(data.Counts.Invalid), int64(reproTotal))
+	if err != nil {
+		return legatus.Report{}, err
+	}
+	status := legatus.Status(statusStr)
 	res := map[string]any{
 		"mode":                   "repro",
 		"fleet_status":           data.FleetStatus,
@@ -457,12 +463,10 @@ func buildReproAgentReport(data legatus.DashboardData, outPath string, htmlBytes
 	if err != nil {
 		return legatus.Report{}, err
 	}
-	reproTotal := 0
-	if data.ReproductionSummary != nil {
-		reproTotal = data.ReproductionSummary.Total
+	summary, err := faricli.TryLegatusCliBuildReproSummaryText(int64(reproTotal), int64(len(data.HistoricalComparisons)), int64(data.Counts.Invalid), string(data.FleetStatus))
+	if err != nil {
+		return legatus.Report{}, err
 	}
-	summary := fmt.Sprintf("Evaluated %d Speculum reproduction(s) across %d historical target(s) (%d invalid, fleet=%s).",
-		reproTotal, len(data.HistoricalComparisons), data.Counts.Invalid, data.FleetStatus)
 	return legatus.Report{
 		Schema:  legatus.SchemaVersion,
 		Project: legatus.ProjectName,
@@ -523,8 +527,13 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	if format != "json" && format != "text" {
-		fmt.Fprintf(stderr, "legatus validate: invalid -format %q (allowed: json, text)\n", format)
+	fc, err := faricli.TryLegatusCliCheckFormat(format, "validate")
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus validate: %v\n", err)
+		return exitUsage
+	}
+	if fc.ExitCode != 0 {
+		fmt.Fprintln(stderr, fc.ErrorMsg)
 		return exitUsage
 	}
 
@@ -550,7 +559,12 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		VerificationMaps: verMaps,
 	})
 
-	failed := data.Counts.Invalid > 0 || (noDuplicates && data.Counts.Duplicates > 0)
+	valRes, err := faricli.TryLegatusCliValidateFailed(int64(data.Counts.Invalid), noDuplicates, int64(data.Counts.Duplicates), false, int64(data.Counts.Error), string(data.FleetStatus))
+	if err != nil {
+		fmt.Fprintf(stderr, "legatus validate: %v\n", err)
+		return exitError
+	}
+	failed := valRes.F0
 
 	switch format {
 	case "json":
@@ -559,23 +573,20 @@ func runValidate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "legatus validate: build report: %v\n", err)
 			return exitError
 		}
-		if failed && rep.Status == legatus.StatusOK {
-			rep.Status = legatus.StatusAttention
+		if failed && rep.Status == legatus.StatusOK && valRes.F1 != "" {
+			rep.Status = legatus.Status(valRes.F1)
 		}
 		if err := writeJSONLine(stdout, rep); err != nil {
 			fmt.Fprintf(stderr, "legatus validate: write stdout: %v\n", err)
 			return exitError
 		}
 	case "text":
-		fmt.Fprintf(
-			stdout,
-			"Validated %d input(s): %d valid, %d duplicate, %d invalid (fleet=%s)\n",
-			data.Counts.TotalInputs,
-			data.Counts.Valid,
-			data.Counts.Duplicates,
-			data.Counts.Invalid,
-			data.FleetStatus,
-		)
+		if line, err := faricli.TryLegatusCliFormatValidateLine(
+			int64(data.Counts.TotalInputs), int64(data.Counts.Valid),
+			int64(data.Counts.Duplicates), int64(data.Counts.Invalid), string(data.FleetStatus),
+		); err == nil {
+			fmt.Fprintln(stdout, line)
+		}
 		for _, inv := range data.Invalid {
 			fmt.Fprintf(stdout, "  INVALID [%s] %s: %s\n", inv.Code, inv.Provenance.Source, inv.Message)
 		}
@@ -664,16 +675,26 @@ func validateOutputAliases(outPath, selfReportPath, dirPath string, inputPaths [
 		return err
 	}
 
-	// Check outputs against each other (e.g. -out and -self-report pointing to the same file).
-	for i := 0; i < len(outputs); i++ {
-		for j := i + 1; j < len(outputs); j++ {
-			if pathsAlias(outputs[i], outputs[j]) {
-				return fmt.Errorf("output paths %s (%q) and %s (%q) refer to the same target", outputs[i].label, outputs[i].raw, outputs[j].label, outputs[j].raw)
+	// Assign OS file identity groups via os.SameFile so Fari checks both paths and hardlinks.
+	outPairs := make([]faricli.PathCheckPairF5, len(outputs))
+	var nextFileID int64 = 1
+	for i, o := range outputs {
+		var fid int64
+		if o.info != nil {
+			for j := 0; j < i; j++ {
+				if outputs[j].info != nil && os.SameFile(o.info, outputs[j].info) {
+					fid = outPairs[j].FileId
+					break
+				}
+			}
+			if fid == 0 {
+				fid = nextFileID
+				nextFileID++
 			}
 		}
+		outPairs[i] = faricli.PathCheckPairF5{Label: o.label, Raw: o.raw, Canon: o.canon, FileId: fid}
 	}
 
-	// Check every output against -dir and every collected input path.
 	var protected []namedPath
 	if strings.TrimSpace(dirPath) != "" {
 		if np, err := resolveNamedPath("-dir", dirPath); err == nil {
@@ -686,11 +707,41 @@ func validateOutputAliases(outPath, selfReportPath, dirPath string, inputPaths [
 		}
 	}
 
-	for _, out := range outputs {
-		for _, in := range protected {
-			if pathsAlias(out, in) {
-				return fmt.Errorf("output path %s (%q) aliases %s (%q); refusing to overwrite input", out.label, out.raw, in.label, in.raw)
+	inPairs := make([]faricli.PathCheckPairF5, len(protected))
+	for i, inp := range protected {
+		var fid int64
+		if inp.info != nil {
+			for j, o := range outputs {
+				if o.info != nil && os.SameFile(inp.info, o.info) {
+					fid = outPairs[j].FileId
+					break
+				}
 			}
+		}
+		inPairs[i] = faricli.PathCheckPairF5{Label: inp.label, Raw: inp.raw, Canon: inp.canon, FileId: fid}
+	}
+
+	if len(inPairs) == 0 {
+		v, err := faricli.TryLegatusCliCheckPathConflicts(outPairs, nil, runtime.GOOS)
+		if err != nil {
+			return err
+		}
+		if v.ExitCode != 0 {
+			return errors.New(v.ErrorMsg)
+		}
+		return nil
+	}
+	for start := 0; start < len(inPairs); start += 64 {
+		end := start + 64
+		if end > len(inPairs) {
+			end = len(inPairs)
+		}
+		v, err := faricli.TryLegatusCliCheckPathConflicts(outPairs, inPairs[start:end], runtime.GOOS)
+		if err != nil {
+			return err
+		}
+		if v.ExitCode != 0 {
+			return errors.New(v.ErrorMsg)
 		}
 	}
 	return nil
@@ -755,17 +806,15 @@ func canonicalizePath(abs string) string {
 	}
 }
 
-func pathsAlias(a, b namedPath) bool {
-	if a.canon == b.canon {
-		return true
+func fitCLIUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
 	}
-	if a.info != nil && b.info != nil && os.SameFile(a.info, b.info) {
-		return true
+	cut := maxBytes
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut--
 	}
-	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.EqualFold(a.canon, b.canon) {
-		return true
-	}
-	return false
+	return s[:cut]
 }
 
 func writeJSONLine(w io.Writer, v any) error {

@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/WillBeebe/legatus/internal/fariingest"
 	"github.com/WillBeebe/legatus/templates/diagnostics"
 	"github.com/WillBeebe/legatus/templates/reproview"
 	"github.com/WillBeebe/legatus/templates/summary"
@@ -210,48 +210,30 @@ func RenderHTML(w io.Writer, data DashboardData) error {
 
 func renderSummarySurface(buf *bytes.Buffer, data DashboardData) error {
 	c := data.Counts
-	uniqueSub := fmt.Sprintf("%d unique %s - %d total %s",
-		c.UniqueProjects, pluralWord(c.UniqueProjects, "project", "projects"),
-		c.TotalInputs, pluralWord(c.TotalInputs, "input", "inputs"))
-	dupSub := fmt.Sprintf("%d exact - %d conflict", c.ExactDuplicates, c.ConflictingDuplicates)
-
-	var dupText, dupOmitted string
-	if c.Duplicates > 0 {
-		dupText = fmt.Sprintf("%d duplicate %s found across ingested inputs (%d exact payload %s, %d conflicting project %s).",
-			c.Duplicates, pluralWord(c.Duplicates, "report", "reports"),
-			c.ExactDuplicates, pluralWord(c.ExactDuplicates, "match", "matches"),
-			c.ConflictingDuplicates, pluralWord(c.ConflictingDuplicates, "report", "reports"))
-		if c.SkippedDuplicates > 0 {
-			dupOmitted = fmt.Sprintf(" (%d omitted from primary list and recorded below).", c.SkippedDuplicates)
-		} else {
-			dupOmitted = "."
-		}
-	}
-
-	var invText string
-	if c.Invalid > 0 {
-		verb := "input"
-		if c.Invalid != 1 {
-			verb = "inputs"
-		}
-		invText = fmt.Sprintf("%d %s failed schema or read validation and could not be rendered as healthy reports. See Invalid & Rejected Inputs below for full diagnostics and provenance.", c.Invalid, verb)
+	st, err := fariingest.TryRenderSummaryTexts(
+		int64(c.UniqueProjects), int64(c.TotalInputs),
+		int64(c.ExactDuplicates), int64(c.ConflictingDuplicates),
+		int64(c.Duplicates), int64(c.SkippedDuplicates), int64(c.Invalid),
+	)
+	if err != nil {
+		return err
 	}
 
 	m, err := summary.NewSummaryModel(
 		strconv.Itoa(c.Displayed),
-		fitASCII(uniqueSub, 1, 128, "0 unique projects"),
+		fitASCII(st.UniqueSub, 1, 128, "0 unique projects"),
 		strconv.Itoa(c.OK),
 		strconv.Itoa(c.Attention),
 		strconv.Itoa(c.Error),
 		strconv.Itoa(c.Duplicates),
-		fitASCII(dupSub, 1, 128, "0 exact - 0 conflict"),
+		fitASCII(st.DupSub, 1, 128, "0 exact - 0 conflict"),
 		strconv.Itoa(c.Invalid),
 		c.Duplicates > 0,
-		fitUTF8(dupText, 0, 512, ""),
+		fitUTF8(st.DupText, 0, 512, ""),
 		fitASCII(string(data.DedupePolicy), 1, 32, string(DedupeKeep)),
-		fitUTF8(dupOmitted, 0, 128, ""),
+		fitUTF8(st.DupOmitted, 0, 128, ""),
 		c.Invalid > 0,
-		fitUTF8(invText, 0, 512, ""),
+		fitUTF8(st.InvText, 0, 512, ""),
 	)
 	if err != nil {
 		return err
@@ -269,8 +251,10 @@ func renderReproSurface(buf *bytes.Buffer, data DashboardData) error {
 	if data.ReproductionSummary != nil {
 		rs = *data.ReproductionSummary
 	}
-	headCount := fmt.Sprintf("%d %s - %d quorum met",
-		rs.Total, pluralWord(rs.Total, "evaluation", "evaluations"), rs.QuorumMet)
+	headCount, err := fariingest.TryRenderReproHeadCount(int64(rs.Total), int64(rs.QuorumMet))
+	if err != nil {
+		return err
+	}
 	m, err := reproview.NewReproSummaryModel(
 		fitASCII(headCount, 1, 128, "0 evaluations"),
 		strconv.Itoa(rs.Reproduced),
@@ -298,14 +282,6 @@ func renderDiagnosticsSurface(buf *bytes.Buffer, data DashboardData) error {
 	showEmpty := len(data.Reports) == 0 && len(data.Reproductions) == 0
 	emptyWithInvalid := showEmpty && data.Counts.Invalid > 0
 	emptyNoInputs := showEmpty && data.Counts.Invalid == 0
-	var emptyLead string
-	if emptyWithInvalid {
-		verb := "input was"
-		if data.Counts.Invalid != 1 {
-			verb = "inputs were"
-		}
-		emptyLead = fmt.Sprintf("%d %s processed, but none satisfied the %s contract. Inspect the rejected input diagnostics below.", data.Counts.Invalid, verb, data.Schema)
-	}
 
 	const maxSkippedBatch = 16
 	const maxInvalidBatch = 8
@@ -370,30 +346,29 @@ func renderDiagnosticsSurface(buf *bytes.Buffer, data DashboardData) error {
 
 		morePending := skippedOffset < len(data.SkippedDuplicates) || invalidOffset < len(data.Invalid)
 		showFooter := !morePending
-
-		skippedHeading := fmt.Sprintf("Deduplicated Reports (Omitted by Policy: %s)", data.DedupePolicy)
-		skippedCountLabel := fmt.Sprintf("%d omitted", len(data.SkippedDuplicates))
-		skippedMeta := fmt.Sprintf("%d %s", len(data.SkippedDuplicates), pluralWord(len(data.SkippedDuplicates), "entry", "entries"))
-		if len(skippedBatch) == 0 {
-			skippedMeta = "none"
+		dt, err := fariingest.TryRenderDiagnosticsTexts(
+			emptyWithInvalid, int64(data.Counts.Invalid), fitF5UTF8(data.Schema, 64),
+			fitF5UTF8(string(data.DedupePolicy), 32), int64(len(data.SkippedDuplicates)), int64(len(skippedBatch)),
+		)
+		if err != nil {
+			return err
 		}
-		invalidCountLabel := fmt.Sprintf("%d rejected", len(data.Invalid))
 
 		m, err := diagnostics.NewDiagnosticsModel(
 			firstBatch && showEmpty,
 			firstBatch && emptyWithInvalid,
 			firstBatch && emptyNoInputs,
-			fitUTF8(emptyLead, 0, 256, ""),
+			fitUTF8(dt.EmptyLead, 0, 256, ""),
 			fitASCII(data.Schema, 1, 64, SchemaVersion),
 			fitASCII(data.Generator, 1, 128, GeneratorID),
 			fitASCII(string(data.DedupePolicy), 1, 32, string(DedupeKeep)),
 			len(skippedBatch) > 0,
-			fitUTF8(skippedHeading, 0, 128, ""),
-			fitASCII(skippedCountLabel, 0, 64, ""),
-			fitASCII(skippedMeta, 1, 64, "none"),
+			fitUTF8(dt.SkippedHeading, 0, 128, ""),
+			fitASCII(dt.SkippedCountLabel, 0, 64, ""),
+			fitASCII(dt.SkippedMeta, 1, 64, "none"),
 			skippedBatch,
 			len(invalidBatch) > 0,
-			fitASCII(invalidCountLabel, 0, 64, ""),
+			fitASCII(dt.InvalidCountLabel, 0, 64, ""),
 			invalidBatch,
 			showFooter,
 		)
@@ -414,61 +389,28 @@ func renderDiagnosticsSurface(buf *bytes.Buffer, data DashboardData) error {
 }
 
 func pluralWord(n int, singular, plural string) string {
-	if n == 1 {
-		return singular
+	v, err := fariingest.TryRenderPluralWord(int64(n), fitF5UTF8(singular, 32), fitF5UTF8(plural, 32))
+	if err != nil {
+		panic(err)
 	}
-	return plural
+	return v
 }
 
 func fitASCII(raw string, minLen, maxLen int, fallback string) string {
-	if maxLen <= 0 {
-		return ""
+	v, err := fariingest.TryRenderFitAscii(fitF5UTF8(raw, 1024), int64(minLen), int64(maxLen), fitF5UTF8(fallback, 1024))
+	if err != nil {
+		return fallback
 	}
-	var b strings.Builder
-	b.Grow(min(len(raw), maxLen))
-	for i := 0; i < len(raw) && b.Len() < maxLen; i++ {
-		c := raw[i]
-		if c >= 32 && c <= 126 {
-			b.WriteByte(c)
-		} else if c == '\n' || c == '\t' {
-			b.WriteByte(' ')
-		} else {
-			b.WriteByte('?')
-		}
-	}
-	out := b.String()
-	if len(out) < minLen {
-		if fallback != "" {
-			return fitASCII(fallback, minLen, maxLen, "x")
-		}
-		return strings.Repeat(" ", minLen-len(out)) + out
-	}
-	return out
+	return v
 }
 
 func fitUTF8(raw string, minLen, maxLen int, fallback string) string {
-	if maxLen <= 0 {
-		return ""
-	}
 	clean := strings.ToValidUTF8(raw, "\uFFFD")
-	if len(clean) > maxLen {
-		cut := 0
-		for idx, r := range clean {
-			next := idx + utf8.RuneLen(r)
-			if next > maxLen {
-				break
-			}
-			cut = next
-		}
-		clean = clean[:cut]
+	v, err := fariingest.TryRenderFitUtf8(fitF5UTF8(clean, 1024), int64(minLen), int64(maxLen), fitF5UTF8(fallback, 1024))
+	if err != nil {
+		return fallback
 	}
-	if len(clean) < minLen {
-		if fallback != "" {
-			return fitUTF8(fallback, minLen, maxLen, "x")
-		}
-		return strings.Repeat(" ", minLen-len(clean)) + clean
-	}
-	return clean
+	return v
 }
 
 // RenderHTMLBytes renders DashboardData to an in-memory HTML byte slice.

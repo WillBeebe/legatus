@@ -1,0 +1,1103 @@
+fari 5
+
+export application faricli
+
+profile
+  name "legatus_faricli"
+  max_loop_steps 8388608
+  max_alloc_bytes 67108864
+  max_call_depth 32
+  allow_float64 false
+  require_serializable_checkpoints true
+end
+
+export record CliFlagVerdictF5
+  exit_code: Int64
+  error_msg: Utf8<0, 4608>
+  resolved_out: Utf8<0, 4096>
+end
+
+export record PathCheckPairF5
+  label: Utf8<0, 64>
+  raw: Utf8<0, 4096>
+  canon: Utf8<0, 4096>
+  file_id: Int64
+end
+
+export record ReproSummaryTextF5
+  header_line: Utf8<0, 512>
+  verdict_line: Utf8<0, 512>
+end
+
+export record ReproRowInF5
+  verdict_label: Utf8<0, 64>
+  display_target: Utf8<0, 1024>
+  method: Utf8<0, 128>
+  source: Utf8<0, 1024>
+  has_quorum: Bool
+  quorum_k: Int64
+  quorum_n: Int64
+  independence_badge: Utf8<0, 512>
+  disclosure_badge: Utf8<0, 512>
+end
+
+export record HistRowInF5
+  artifact_name: Utf8<0, 1024>
+  source_revision: Utf8<0, 256>
+  run_count: Int64
+  transition: Utf8<0, 64>
+  latest_verdict: Utf8<0, 64>
+  digest_flip: Bool
+  digest_flip_count: Int64
+  state_regression: Bool
+  method_changed: Bool
+  env_changed: Bool
+end
+
+export record SchemaDispatchInF5
+  schema: Utf8<0, 128>
+  project: Utf8<0, 128>
+  has_manifest: Bool
+  manifest_schema: Utf8<0, 128>
+  manifest_capsule_id: Utf8<0, 128>
+  manifest_tree_sha: Utf8<0, 128>
+  has_verified_att: Bool
+  valid_verdict: Bool
+  has_k: Bool
+  has_n: Bool
+  has_req_id: Bool
+  has_builders_or_ops: Bool
+  has_att_pair: Bool
+  has_capsule_meta: Bool
+end
+
+export record EnvExtractHeaderInF5
+  has_toolchain_digest: Bool
+  toolchain_digest: Utf8<0, 128>
+  goos: Utf8<0, 64>
+  goarch: Utf8<0, 64>
+  toolchain: Utf8<0, 128>
+  compiler: Utf8<0, 128>
+  go_version: Utf8<0, 128>
+  sysroot: Utf8<0, 128>
+  isolation_domain: Utf8<0, 128>
+end
+
+export record EnvExtractHeaderOutF5
+  env_digest: Utf8<0, 128>
+  env_summary: Utf8<0, 1024>
+  use_extra_kv: Bool
+end
+
+export record EnvKvPairInF5
+  key: Utf8<0, 512>
+  val: Utf8<0, 1024>
+end
+
+pure fn cat128(a: Utf8<0, 128>, b: Utf8<0, 128>) -> Utf8<0, 128>
+  let r: Result<Utf8<0, 128>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat256(a: Utf8<0, 256>, b: Utf8<0, 256>) -> Utf8<0, 256>
+  let r: Result<Utf8<0, 256>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+  let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat4608(a: Utf8<0, 4608>, b: Utf8<0, 4608>) -> Utf8<0, 4608>
+  let r: Result<Utf8<0, 4608>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat20k(a: Utf8<0, 20480>, b: Utf8<0, 20480>) -> Utf8<0, 20480>
+  let r: Result<Utf8<0, 20480>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn utf8_char_end_64(s: Utf8<0, 64>, i: UInt64, n: UInt64) -> UInt64
+  let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+  let raw_end: UInt64 = if b < 128u8 then
+    i + 1u64
+  else
+    if b < 224u8 then
+      i + 2u64
+    else
+      if b < 240u8 then i + 3u64 else i + 4u64 end
+    end
+  end
+  if raw_end > n then n else raw_end end
+end
+
+pure fn utf8_char_end_4096(s: Utf8<0, 4096>, i: UInt64, n: UInt64) -> UInt64
+  let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+  let raw_end: UInt64 = if b < 128u8 then
+    i + 1u64
+  else
+    if b < 224u8 then
+      i + 2u64
+    else
+      if b < 240u8 then i + 3u64 else i + 4u64 end
+    end
+  end
+  if raw_end > n then n else raw_end end
+end
+
+pure fn cat32(a: Utf8<0, 32>, b: Utf8<0, 32>) -> Utf8<0, 32>
+  let r: Result<Utf8<0, 32>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn digit_char(d: Int64) -> Utf8<1, 1>
+  match d
+    0i64 -> "0"
+    1i64 -> "1"
+    2i64 -> "2"
+    3i64 -> "3"
+    4i64 -> "4"
+    5i64 -> "5"
+    6i64 -> "6"
+    7i64 -> "7"
+    8i64 -> "8"
+    _ -> "9"
+  end
+end
+
+pure fn i64_to_str(v: Int64) -> Utf8<0, 32>
+  if v == 0i64 then
+    "0"
+  else
+    if v < 0i64 then
+      let mag: UInt64 = if v == -9223372036854775807i64 - 1i64 then
+        9223372036854775808u64
+      else
+        ((-v) as UInt64)
+      end
+      let body: Utf8<0, 32> = repeat max_iters 24 with cur: UInt64 = mag, acc: Utf8<0, 32> = ""
+        if cur == 0u64 then break acc end
+        let ch: Utf8<1, 1> = digit_char((cur % 10u64) as Int64)
+        continue(cur / 10u64, cat32(ch, acc))
+      end
+      cat32("-", body)
+    else
+      repeat max_iters 24 with cur: UInt64 = (v as UInt64), acc: Utf8<0, 32> = ""
+        if cur == 0u64 then break acc end
+        let ch: Utf8<1, 1> = digit_char((cur % 10u64) as Int64)
+        continue(cur / 10u64, cat32(ch, acc))
+      end
+    end
+  end
+end
+
+export pure fn legatus_cli_resolve_out(out_path: Utf8<0, 4096>, out_alias: Utf8<0, 4096>, required: Bool, cmd: Utf8<0, 32>) -> CliFlagVerdictF5
+  if !str_eq(out_path, "") && !str_eq(out_alias, "") && !str_eq(out_path, out_alias) then
+    CliFlagVerdictF5 {
+      exit_code: 2i64,
+      error_msg: cat4608(cat4608("legatus ", cmd), cat4608(": conflicting -out and -o values: ", cat4608(out_path, cat4608(" vs ", out_alias)))),
+      resolved_out: ""
+    }
+  else
+    let resolved: Utf8<0, 4096> = if str_eq(out_path, "") then out_alias else out_path end
+    if required && str_eq(resolved.trim(), "") then
+      CliFlagVerdictF5 {
+        exit_code: 2i64,
+        error_msg: cat4608(cat4608("legatus ", cmd), ": missing required -out (or -o) HTML file path"),
+        resolved_out: ""
+      }
+    else
+      CliFlagVerdictF5 { exit_code: 0i64, error_msg: "", resolved_out: resolved }
+    end
+  end
+end
+
+export pure fn legatus_cli_check_format(format: Utf8<0, 64>, cmd: Utf8<0, 32>) -> CliFlagVerdictF5
+  if !str_eq(format, "json") && !str_eq(format, "text") then
+    CliFlagVerdictF5 {
+      exit_code: 2i64,
+      error_msg: cat4608(cat4608("legatus ", cmd), cat4608(": invalid -format (allowed: json, text): ", format)),
+      resolved_out: ""
+    }
+  else
+    CliFlagVerdictF5 { exit_code: 0i64, error_msg: "", resolved_out: format }
+  end
+end
+
+export pure fn legatus_cli_repro_self_status(fleet_status: Utf8<0, 32>, invalid_count: Int64, repro_total: Int64) -> Utf8<0, 32>
+  if str_eq(fleet_status, "error") || invalid_count > 0i64 then
+    if repro_total == 0i64 || str_eq(fleet_status, "error") then
+      "error"
+    else
+      "attention"
+    end
+  else
+    if str_eq(fleet_status, "attention") then "attention" else "ok" end
+  end
+end
+
+export pure fn legatus_cli_validate_failed(invalid_count: Int64, no_dupes: Bool, dupes_count: Int64, fail_on_error: Bool, error_count: Int64, fleet_status: Utf8<0, 32>) -> (Bool, Utf8<0, 32>)
+  let f1: Bool = invalid_count > 0i64 || (no_dupes && dupes_count > 0i64) || (fail_on_error && (error_count > 0i64 || str_eq(fleet_status, "error")))
+  let override_status: Utf8<0, 32> = if f1 then "attention" else "" end
+  (f1, override_status)
+end
+
+pure fn eq_ascii_ci_4096(a: Utf8<0, 4096>, b: Utf8<0, 4096>) -> Bool
+  let na: UInt64 = a.byte_len()
+  if na != b.byte_len() then
+    false
+  else
+    repeat max_iters 4097 with i: UInt64 = 0u64
+      if i >= na then break true end
+      let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+      let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+      let la: UInt8 = if ba >= 65u8 && ba <= 90u8 then ba + 32u8 else ba end
+      let lb: UInt8 = if bb >= 65u8 && bb <= 90u8 then bb + 32u8 else bb end
+      if la != lb then break false end
+      continue(i + 1u64)
+    end
+  end
+end
+
+pure fn is_case_insensitive_os(goos: Utf8<0, 32>) -> Bool
+  str_eq(goos, "darwin") || str_eq(goos, "windows")
+end
+
+pure fn paths_alias_pair(a: PathCheckPairF5, b: PathCheckPairF5, goos: Utf8<0, 32>) -> Bool
+  let same_info: Bool = a.file_id > 0i64 && a.file_id == b.file_id
+  if str_eq(a.canon, "") || str_eq(b.canon, "") then
+    same_info
+  else
+    if str_eq(a.canon, b.canon) || same_info then
+      true
+    else
+      is_case_insensitive_os(goos) && eq_ascii_ci_4096(a.canon, b.canon)
+    end
+  end
+end
+
+export pure fn legatus_cli_check_path_conflicts(outputs: Seq<PathCheckPairF5, 0, 16>, inputs: Seq<PathCheckPairF5, 0, 64>, goos: Utf8<0, 32>) -> CliFlagVerdictF5
+  let empty_pair: PathCheckPairF5 = PathCheckPairF5 { label: "", raw: "", canon: "", file_id: 0i64 }
+  let n_out: UInt64 = outputs.len()
+  let dup_out: CliFlagVerdictF5 = repeat max_iters 17 with i: UInt64 = 0u64
+    if i >= n_out then break CliFlagVerdictF5 { exit_code: 0i64, error_msg: "", resolved_out: "" } end
+    let a: PathCheckPairF5 = outputs.get(i).unwrap_or(empty_pair)
+    let hit: CliFlagVerdictF5 = repeat max_iters 17 with j: UInt64 = i + 1u64
+      if j >= n_out then break CliFlagVerdictF5 { exit_code: 0i64, error_msg: "", resolved_out: "" } end
+      let b: PathCheckPairF5 = outputs.get(j).unwrap_or(empty_pair)
+      if paths_alias_pair(a, b, goos) then
+        let msg: Utf8<0, 4608> = cat4608("output paths ", cat4608(a.label, cat4608(" (\"", cat4608(a.raw, cat4608("\") and ", cat4608(b.label, cat4608(" (\"", cat4608(b.raw, "\") refer to the same target"))))))))
+        break CliFlagVerdictF5 { exit_code: 1i64, error_msg: msg, resolved_out: "" }
+      end
+      continue(j + 1u64)
+    end
+    if hit.exit_code != 0i64 then break hit end
+    continue(i + 1u64)
+  end
+  if dup_out.exit_code != 0i64 then
+    dup_out
+  else
+    fold outputs init CliFlagVerdictF5 { exit_code: 0i64, error_msg: "", resolved_out: "" } max_steps 17 |acc, o, _i|
+      if acc.exit_code != 0i64 then
+        fold_break(acc)
+      else
+        let in_hit: CliFlagVerdictF5 = fold inputs init CliFlagVerdictF5 { exit_code: 0i64, error_msg: "", resolved_out: "" } max_steps 65 |a2, inp, _j|
+          if paths_alias_pair(o, inp, goos) then
+            let msg: Utf8<0, 4608> = cat4608("output path ", cat4608(o.label, cat4608(" (\"", cat4608(o.raw, cat4608("\") aliases ", cat4608(inp.label, cat4608(" (\"", cat4608(inp.raw, "\"); refusing to overwrite input"))))))))
+            fold_break(CliFlagVerdictF5 { exit_code: 1i64, error_msg: msg, resolved_out: "" })
+          else
+            fold_continue(a2)
+          end
+        end
+        if in_hit.exit_code != 0i64 then fold_break(in_hit) else fold_continue(acc) end
+      end
+    end
+  end
+end
+
+export pure fn legatus_cli_format_render_summary(out_path: Utf8<0, 4096>, html_bytes: Int64, valid_c: Int64, ok_c: Int64, att_c: Int64, err_c: Int64, dup_c: Int64, inv_c: Int64, repro_tot: Int64, fleet: Utf8<0, 32>) -> Utf8<0, 4608>
+  let rsuf: Utf8<0, 128> = if repro_tot > 0i64 then
+    cat128(", ", cat128(i64_to_str(repro_tot), " reproduction(s)"))
+  else
+    ""
+  end
+  let p1: Utf8<0, 4608> = cat4608("Rendered ", cat4608(out_path, cat4608(" (", cat4608(i64_to_str(html_bytes), " bytes): "))))
+  let p2: Utf8<0, 512> = cat512(i64_to_str(valid_c), cat512(" valid (", cat512(i64_to_str(ok_c), cat512(" ok, ", cat512(i64_to_str(att_c), cat512(" attention, ", cat512(i64_to_str(err_c), " error), ")))))))
+  let p3: Utf8<0, 512> = cat512(i64_to_str(dup_c), cat512(" duplicate, ", cat512(i64_to_str(inv_c), cat512(" invalid", cat512(rsuf, cat512(" [fleet=", cat512(fleet, "]")))))))
+  cat4608(p1, cat512(p2, p3))
+end
+
+export pure fn legatus_cli_format_validate_line(total: Int64, valid_c: Int64, dup_c: Int64, inv_c: Int64, fleet: Utf8<0, 32>) -> Utf8<0, 512>
+  cat512("Validated ", cat512(i64_to_str(total), cat512(" input(s): ", cat512(i64_to_str(valid_c), cat512(" valid, ", cat512(i64_to_str(dup_c), cat512(" duplicate, ", cat512(i64_to_str(inv_c), cat512(" invalid (fleet=", cat512(fleet, ")"))))))))))
+end
+
+export pure fn legatus_cli_format_repro_summary(repro_total: Int64, hist_len: Int64, inv_c: Int64, fleet: Utf8<0, 32>, has_summary: Bool, rep: Int64, mm: Int64, unv: Int64, unav: Int64, inc: Int64, stale: Int64, exp: Int64, rev: Int64, qmet: Int64) -> ReproSummaryTextF5
+  let h1: Utf8<0, 512> = cat512("Speculum Reproductions: ", cat512(i64_to_str(repro_total), cat512(" evaluation(s), ", cat512(i64_to_str(hist_len), cat512(" historical target(s), ", cat512(i64_to_str(inv_c), cat512(" invalid [fleet=", cat512(fleet, "]"))))))))
+  let v1: Utf8<0, 512> = if has_summary then
+    let s1: Utf8<0, 512> = cat512("  Verdicts: reproduced=", cat512(i64_to_str(rep), cat512(" signed_mismatch=", cat512(i64_to_str(mm), cat512(" unverifiable=", i64_to_str(unv))))))
+    let s2: Utf8<0, 512> = cat512(" unavailable=", cat512(i64_to_str(unav), cat512(" inconclusive=", cat512(i64_to_str(inc), cat512(" stale=", i64_to_str(stale))))))
+    let s3: Utf8<0, 512> = cat512(" expired=", cat512(i64_to_str(exp), cat512(" revoked=", cat512(i64_to_str(rev), cat512(" quorum_met=", i64_to_str(qmet))))))
+    cat512(s1, cat512(s2, s3))
+  else
+    ""
+  end
+  ReproSummaryTextF5 { header_line: h1, verdict_line: v1 }
+end
+
+export pure fn legatus_cli_format_repro_row(r: ReproRowInF5) -> Utf8<0, 4608>
+  let base: Utf8<0, 4608> = cat4608("  [", cat4608(r.verdict_label, cat4608("] ", cat4608(r.display_target, cat4608(" mode=", cat4608(r.method, cat4608(" source=", r.source)))))))
+  let q: Utf8<0, 128> = if r.has_quorum then
+    cat128(" quorum=", cat128(i64_to_str(r.quorum_k), cat128("/", i64_to_str(r.quorum_n))))
+  else
+    ""
+  end
+  let ind: Utf8<0, 4608> = if !str_eq(r.independence_badge, "") then
+    cat4608(" independence=\"", cat4608(r.independence_badge, "\""))
+  else
+    ""
+  end
+  let disc: Utf8<0, 4608> = if !str_eq(r.disclosure_badge, "") then
+    cat4608(" disclosure=\"", cat4608(r.disclosure_badge, "\""))
+  else
+    ""
+  end
+  cat4608(base, cat4608(q, cat4608(ind, disc)))
+end
+
+export pure fn legatus_cli_format_hist_row(h: HistRowInF5) -> Utf8<0, 4608>
+  let base: Utf8<0, 4608> = cat4608("  HISTORY ", cat4608(h.artifact_name, cat4608(" (rev=", cat4608(h.source_revision, cat4608("): ", cat4608(i64_to_str(h.run_count), cat4608(" run(s), transition=", cat4608(h.transition, cat4608(", latest=", h.latest_verdict)))))))))
+  let f1: Utf8<0, 128> = if h.digest_flip then cat128(" DIGEST_FLIP(", cat128(i64_to_str(h.digest_flip_count), ")")) else "" end
+  let f2: Utf8<0, 32> = if h.state_regression then " REGRESSION" else "" end
+  let f3: Utf8<0, 32> = if h.method_changed then " METHOD_CHANGED" else "" end
+  let f4: Utf8<0, 32> = if h.env_changed then " ENV_CHANGED" else "" end
+  cat4608(base, cat4608(f1, cat4608(f2, cat4608(f3, f4))))
+end
+
+export pure fn legatus_extract_route_kind(in: SchemaDispatchInF5) -> Utf8<0, 64>
+  if str_eq(in.schema, "speculum/comparison-report/v1") then
+    "comparison"
+  else
+    if str_eq(in.schema, "speculum/quorum-report/v1") then
+      "quorum"
+    else
+      if str_eq(in.schema, "speculum/capsule/v1") then
+        "capsule"
+      else
+        if str_eq(in.schema, "nectere/reproduction-receipt/v1") then
+          "nectere_receipt"
+        else
+          if str_eq(in.schema, "testis/quorum-result/v1") then
+            "testis_quorum"
+          else
+            if str_eq(in.schema, "speculum/attestation-envelope/v1") then
+              "attest_env"
+            else
+              if str_eq(in.schema, "speculum/execution-result/v1") then
+                "exec_result"
+              else
+                if in.has_manifest && (str_eq(in.manifest_schema, "speculum/capsule/v1") || (!str_eq(in.manifest_capsule_id, "") && !str_eq(in.manifest_tree_sha, ""))) then
+                  "wrapped_capsule"
+                else
+                  if in.has_verified_att then
+                    "single_verify"
+                  else
+                    if in.valid_verdict then
+                      if in.has_req_id && in.has_k && in.has_n then
+                        "testis_quorum"
+                      else
+                        if in.has_k && in.has_n && (in.has_builders_or_ops || str_eq(in.project, "speculum") || str_eq(in.project, "testis") || str_eq(in.project, "nectere")) then
+                          "quorum"
+                        else
+                          if in.has_att_pair then
+                            "comparison"
+                          else
+                            if in.has_capsule_meta || str_eq(in.project, "speculum") || str_eq(in.project, "testis") || str_eq(in.project, "vestigium") || str_eq(in.project, "nectere") then
+                              "generic_verdict"
+                            else
+                              "none"
+                            end
+                          end
+                        end
+                      end
+                    else
+                      "none"
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn append_part(acc: Utf8<0, 512>, part: Utf8<0, 512>) -> Utf8<0, 512>
+  if str_eq(part, "") then
+    acc
+  else
+    if str_eq(acc, "") then part else cat512(acc, cat512(" · ", part)) end
+  end
+end
+
+pure fn cat1024_cli(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+  let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn append_part_1024(acc: Utf8<0, 1024>, p: Utf8<0, 1024>) -> Utf8<0, 1024>
+  if str_eq(p, "") then
+    acc
+  else
+    if str_eq(acc, "") then p else cat1024_cli(acc, cat1024_cli(" · ", p)) end
+  end
+end
+
+export pure fn legatus_extract_format_env_header(in: EnvExtractHeaderInF5, cur_digest: Utf8<0, 128>, can_replace_sum: Bool) -> EnvExtractHeaderOutF5
+  let next_dig: Utf8<0, 128> = if str_eq(cur_digest, "") && in.has_toolchain_digest && !str_eq(in.toolchain_digest, "") then
+    in.toolchain_digest
+  else
+    cur_digest
+  end
+  let p0: Utf8<0, 1024> = if !str_eq(in.goos, "") && !str_eq(in.goarch, "") then
+    cat1024_cli(in.goos, cat1024_cli("/", in.goarch))
+  else
+    if !str_eq(in.goos, "") then
+      cat1024_cli("os=", in.goos)
+    else
+      if !str_eq(in.goarch, "") then cat1024_cli("arch=", in.goarch) else "" end
+    end
+  end
+  let p1: Utf8<0, 1024> = append_part_1024(p0, if !str_eq(in.toolchain, "") then cat1024_cli("toolchain=", in.toolchain) else "" end)
+  let p2: Utf8<0, 1024> = append_part_1024(p1, if !str_eq(in.compiler, "") then cat1024_cli("compiler=", in.compiler) else "" end)
+  let p3: Utf8<0, 1024> = append_part_1024(p2, if !str_eq(in.go_version, "") then cat1024_cli("go_version=", in.go_version) else "" end)
+  let p4: Utf8<0, 1024> = append_part_1024(p3, if !str_eq(in.sysroot, "") then cat1024_cli("sysroot=", in.sysroot) else "" end)
+  let p5: Utf8<0, 1024> = append_part_1024(p4, if !str_eq(in.isolation_domain, "") then cat1024_cli("isolation_domain=", in.isolation_domain) else "" end)
+  if !str_eq(p5, "") then
+    EnvExtractHeaderOutF5 { env_digest: next_dig, env_summary: if can_replace_sum then p5 else "" end, use_extra_kv: false }
+  else
+    EnvExtractHeaderOutF5 { env_digest: next_dig, env_summary: "", use_extra_kv: can_replace_sum }
+  end
+end
+
+pure fn cat2048_cli(a: Utf8<0, 2048>, b: Utf8<0, 2048>) -> Utf8<0, 2048>
+  let r: Result<Utf8<0, 2048>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn app_kv_out64(xs: Seq<Utf8<0, 2048>, 0, 64>, item: Utf8<0, 2048>) -> Seq<Utf8<0, 2048>, 0, 64>
+  let r: Result<Seq<Utf8<0, 2048>, 0, 64>, Unit> = xs.append(item)
+  match r Ok(v) -> v Err(_) -> xs end
+end
+
+export pure fn legatus_extract_format_env_kv_batch(pairs: Seq<EnvKvPairInF5, 0, 64>) -> Seq<Utf8<0, 2048>, 0, 64>
+  fold pairs init [; cap 64] max_steps 65 |acc, item, _idx|
+    if !str_eq(item.val, "") then
+      fold_continue(app_kv_out64(acc, cat2048_cli(item.key, cat2048_cli("=", item.val))))
+    else
+      fold_continue(acc)
+    end
+  end
+end
+
+export record LegacySpeculumInF5
+  artifact_name: Utf8<0, 256>
+  expected_sha256: Utf8<0, 128>
+  observed_sha256: Utf8<0, 128>
+  has_repro: Bool
+  repro_bool: Bool
+  method: Utf8<0, 128>
+  source_revision: Utf8<0, 256>
+  recipe_digest: Utf8<0, 128>
+  timestamp_utc: Utf8<0, 64>
+  report_status: Utf8<0, 32>
+end
+
+export record LegacySpeculumOutF5
+  matched: Bool
+  artifact_name: Utf8<0, 256>
+  artifact_sha256: Utf8<0, 128>
+  secondary_sha256: Utf8<0, 128>
+  verdict: Utf8<0, 64>
+  method: Utf8<0, 128>
+end
+
+export record WrapperEnrichInF5
+  wrapper_capsule_sha: Utf8<0, 128>
+  wrapper_disclosure: Utf8<0, 64>
+  has_redacted_count: Bool
+  wrapper_redacted: Int64
+  has_encrypted_count: Bool
+  wrapper_encrypted: Int64
+  redactions_mode: Utf8<0, 64>
+  entry_redacted_cnt: Int64
+  entry_encrypted_cnt: Int64
+  cur_capsule_sha: Utf8<0, 128>
+  cur_disclosure: Utf8<0, 64>
+  cur_disclosure_policy: Utf8<0, 64>
+  cur_redacted: Int64
+  cur_encrypted: Int64
+end
+
+export record WrapperEnrichOutF5
+  capsule_sha256: Utf8<0, 128>
+  disclosure_mode: Utf8<0, 64>
+  disclosure_policy_mode: Utf8<0, 64>
+  redacted_count: Int64
+  encrypted_count: Int64
+end
+
+export record CapsuleEntryRawF5
+  path: Utf8<0, 512>
+  sha256: Utf8<0, 128>
+  redacted: Bool
+  encrypted: Bool
+end
+
+export record CapsuleEntriesStatsF5
+  entry_count: Int64
+  redacted_count: Int64
+  encrypted_count: Int64
+  artifact_name: Utf8<0, 512>
+  artifact_sha256: Utf8<0, 128>
+end
+
+export pure fn legatus_extract_legacy_speculum(in: LegacySpeculumInF5) -> LegacySpeculumOutF5
+  if str_eq(in.artifact_name, "") && str_eq(in.expected_sha256, "") && str_eq(in.observed_sha256, "") && !in.has_repro then
+    LegacySpeculumOutF5 { matched: false, artifact_name: "", artifact_sha256: "", secondary_sha256: "", verdict: "", method: "" }
+  else
+    let primary_sha: Utf8<0, 128> = if !str_eq(in.expected_sha256, "") then in.expected_sha256 else in.observed_sha256 end
+    let sec_sha: Utf8<0, 128> = if !str_eq(in.expected_sha256, "") && !str_eq(in.observed_sha256, "") && !str_eq(in.expected_sha256, in.observed_sha256) then
+      in.observed_sha256
+    else
+      ""
+    end
+    let m: Utf8<0, 128> = if !str_eq(in.method, "") then in.method else "byte" end
+    let v: Utf8<0, 64> = if in.has_repro && in.repro_bool then
+      "reproduced"
+    else
+      if !str_eq(sec_sha, "") then
+        "signed_mismatch"
+      else
+        if in.has_repro && !in.repro_bool then
+          "signed_mismatch"
+        else
+          if str_eq(in.report_status, "ok") then
+            "reproduced"
+          else
+            if str_eq(in.report_status, "attention") then "signed_mismatch" else "unverifiable" end
+          end
+        end
+      end
+    end
+    LegacySpeculumOutF5 { matched: true, artifact_name: in.artifact_name, artifact_sha256: primary_sha, secondary_sha256: sec_sha, verdict: v, method: m }
+  end
+end
+
+pure fn ascii_lower_64(s: Utf8<0, 64>) -> Utf8<0, 64>
+  let t: Utf8<0, 64> = s.trim()
+  let n: UInt64 = t.byte_len()
+  repeat max_iters 65 with i: UInt64 = 0u64, acc: Utf8<0, 64> = ""
+    if i >= n then break acc end
+    let b: UInt8 = t.byte_at(i).unwrap_or(0u8)
+    if b >= 65u8 && b <= 90u8 then
+      let c: Utf8<0, 64> = match b + 32u8
+        97u8 -> "a" 98u8 -> "b" 99u8 -> "c" 100u8 -> "d" 101u8 -> "e"
+        102u8 -> "f" 103u8 -> "g" 104u8 -> "h" 105u8 -> "i" 106u8 -> "j"
+        107u8 -> "k" 108u8 -> "l" 109u8 -> "m" 110u8 -> "n" 111u8 -> "o"
+        112u8 -> "p" 113u8 -> "q" 114u8 -> "r" 115u8 -> "s" 116u8 -> "t"
+        117u8 -> "u" 118u8 -> "v" 119u8 -> "w" 120u8 -> "x" 121u8 -> "y"
+        122u8 -> "z"
+        _ -> "a"
+      end
+      let cr: Result<Utf8<0, 64>, Unit> = acc.concat(c)
+      continue(i + 1u64, match cr Ok(v) -> v Err(_) -> acc end)
+    else
+      let c_end: UInt64 = utf8_char_end_64(t, i, n)
+      let r: Result<Utf8<0, 64>, Unit> = t.byte_slice(i, c_end)
+      let c: Utf8<0, 64> = match r Ok(v) -> v Err(_) -> "" end
+      let cr: Result<Utf8<0, 64>, Unit> = acc.concat(c)
+      continue(c_end, match cr Ok(v) -> v Err(_) -> acc end)
+    end
+  end
+end
+
+export pure fn legatus_extract_count_redaction_modes(modes: Seq<Utf8<0, 64>, 0, 256>, cur_red: Int64, cur_enc: Int64) -> (Int64, Int64)
+  fold modes init (cur_red, cur_enc) max_steps 257 |acc, rm, _i|
+    let norm: Utf8<0, 64> = ascii_lower_64(rm)
+    if str_eq(norm, "redacted") then
+      fold_continue((acc.0 + 1i64, acc.1))
+    else
+      if str_eq(norm, "encrypted") then fold_continue((acc.0, acc.1 + 1i64)) else fold_continue(acc) end
+    end
+  end
+end
+
+export pure fn legatus_extract_enrich_wrapper(in: WrapperEnrichInF5) -> WrapperEnrichOutF5
+  let csha: Utf8<0, 128> = if str_eq(in.cur_capsule_sha, "") && !str_eq(in.wrapper_capsule_sha, "") then in.wrapper_capsule_sha else in.cur_capsule_sha end
+  let dm_in: Utf8<0, 64> = ascii_lower_64(in.wrapper_disclosure)
+  let dmode: Utf8<0, 64> = if str_eq(in.cur_disclosure, "") && !str_eq(dm_in, "") then dm_in else in.cur_disclosure end
+  let rc0: Int64 = if in.has_redacted_count && in.wrapper_redacted > in.cur_redacted then in.wrapper_redacted else in.cur_redacted end
+  let ec0: Int64 = if in.has_encrypted_count && in.wrapper_encrypted > in.cur_encrypted then in.wrapper_encrypted else in.cur_encrypted end
+  let pol: Utf8<0, 64> = if str_eq(in.cur_disclosure_policy, "") && !str_eq(in.redactions_mode, "") then in.redactions_mode else in.cur_disclosure_policy end
+  let rc1: Int64 = if rc0 == 0i64 && in.entry_redacted_cnt > 0i64 then in.entry_redacted_cnt else rc0 end
+  let ec1: Int64 = if ec0 == 0i64 && in.entry_encrypted_cnt > 0i64 then in.entry_encrypted_cnt else ec0 end
+  WrapperEnrichOutF5 { capsule_sha256: csha, disclosure_mode: dmode, disclosure_policy_mode: pol, redacted_count: rc1, encrypted_count: ec1 }
+end
+
+export pure fn legatus_extract_capsule_entries_stats(entries: Seq<CapsuleEntryRawF5, 0, 512>, cur_red: Int64, cur_enc: Int64, cur_art: Utf8<0, 512>, cur_sha: Utf8<0, 128>) -> CapsuleEntriesStatsF5
+  let n: Int64 = (entries.len() as Int64)
+  let res: (Int64, Int64, Utf8<0, 512>, Utf8<0, 128>) = fold entries init (cur_red, cur_enc, cur_art, cur_sha) max_steps 513 |acc, e, _i|
+    let nr: Int64 = if e.redacted then acc.0 + 1i64 else acc.0 end
+    let ne: Int64 = if e.encrypted then acc.1 + 1i64 else acc.1 end
+    let is_art: Bool = e.path.starts_with("artifacts/")
+    let art_n: Utf8<0, 512> = if is_art && str_eq(acc.2, "") then
+      let sr: Result<Utf8<0, 512>, Unit> = e.path.byte_slice(10u64, e.path.byte_len())
+      match sr Ok(v) -> v Err(_) -> acc.2 end
+    else
+      acc.2
+    end
+    let art_s: Utf8<0, 128> = if is_art && str_eq(acc.3, "") then e.sha256 else acc.3 end
+    fold_continue((nr, ne, art_n, art_s))
+  end
+  CapsuleEntriesStatsF5 { entry_count: n, redacted_count: res.0, encrypted_count: res.1, artifact_name: res.2, artifact_sha256: res.3 }
+end
+
+export pure fn legatus_cli_build_repro_summary_text(repro_total: Int64, hist_len: Int64, invalid_cnt: Int64, fleet: Utf8<0, 32>) -> Utf8<0, 512>
+  cat512("Evaluated ", cat512(i64_to_str(repro_total), cat512(" Speculum reproduction(s) across ", cat512(i64_to_str(hist_len), cat512(" historical target(s) (", cat512(i64_to_str(invalid_cnt), cat512(" invalid, fleet=", cat512(fleet, ")."))))))))
+end
+
+export record PolicyMergeInF5
+  cur_k: Int64
+  cur_n: Int64
+  cur_min_ops: Int64
+  cur_min_hosts: Int64
+  cur_method: Utf8<0, 128>
+  has_pol_k: Bool
+  pol_k: Int64
+  has_pol_n: Bool
+  pol_n: Int64
+  has_pol_min_ops: Bool
+  pol_min_ops: Int64
+  has_pol_min_hosts: Bool
+  pol_min_hosts: Int64
+  pol_method: Utf8<0, 128>
+end
+
+export record PolicyMergeOutF5
+  quorum_k: Int64
+  quorum_n: Int64
+  min_ops: Int64
+  min_hosts: Int64
+  method: Utf8<0, 128>
+end
+
+export pure fn legatus_extract_apply_policies(in: PolicyMergeInF5) -> PolicyMergeOutF5
+  let nk: Int64 = if in.cur_k == 0i64 && in.has_pol_k then in.pol_k else in.cur_k end
+  let nn: Int64 = if in.cur_n == 0i64 && in.has_pol_n then in.pol_n else in.cur_n end
+  let nops: Int64 = if in.cur_min_ops == 0i64 && in.has_pol_min_ops then in.pol_min_ops else in.cur_min_ops end
+  let nhosts: Int64 = if in.cur_min_hosts == 0i64 && in.has_pol_min_hosts then in.pol_min_hosts else in.cur_min_hosts end
+  let nm: Utf8<0, 128> = if (str_eq(in.cur_method, "") || str_eq(in.cur_method, "byte")) && !str_eq(in.pol_method, "") then in.pol_method else in.cur_method end
+  PolicyMergeOutF5 { quorum_k: nk, quorum_n: nn, min_ops: nops, min_hosts: nhosts, method: nm }
+end
+
+export record GenericVerdictInF5
+  schema: Utf8<0, 128>
+  artifact_name: Utf8<0, 256>
+  artifact: Utf8<0, 256>
+  target: Utf8<0, 256>
+  capsule_id: Utf8<0, 256>
+  agreed_sha: Utf8<0, 128>
+  artifact_sha: Utf8<0, 128>
+  expected_sha: Utf8<0, 128>
+  observed_sha: Utf8<0, 128>
+  method: Utf8<0, 128>
+  verification_method: Utf8<0, 128>
+  eval_utc: Utf8<0, 64>
+  ts_utc: Utf8<0, 64>
+  created_utc: Utf8<0, 64>
+  disclosure_mode: Utf8<0, 64>
+end
+
+export record GenericVerdictOutF5
+  report_kind: Utf8<0, 128>
+  artifact_name: Utf8<0, 256>
+  artifact_sha256: Utf8<0, 128>
+  secondary_sha256: Utf8<0, 128>
+  method: Utf8<0, 128>
+  timestamp_utc: Utf8<0, 64>
+  disclosure_mode: Utf8<0, 64>
+end
+
+pure fn pick4_256(a: Utf8<0, 256>, b: Utf8<0, 256>, c: Utf8<0, 256>, d: Utf8<0, 256>) -> Utf8<0, 256>
+  if !str_eq(a.trim(), "") then
+    a.trim()
+  else
+    if !str_eq(b.trim(), "") then
+      b.trim()
+    else
+      if !str_eq(c.trim(), "") then c.trim() else d.trim() end
+    end
+  end
+end
+
+pure fn pick3_128(a: Utf8<0, 128>, b: Utf8<0, 128>, c: Utf8<0, 128>) -> Utf8<0, 128>
+  if !str_eq(a.trim(), "") then
+    a.trim()
+  else
+    if !str_eq(b.trim(), "") then b.trim() else c.trim() end
+  end
+end
+
+export pure fn legatus_extract_normalize_generic(in: GenericVerdictInF5) -> GenericVerdictOutF5
+  let rk: Utf8<0, 128> = if !str_eq(in.schema.trim(), "") then in.schema.trim() else "speculum/report" end
+  let an: Utf8<0, 256> = pick4_256(in.artifact_name, in.artifact, in.target, in.capsule_id)
+  let asha: Utf8<0, 128> = pick3_128(in.agreed_sha, in.artifact_sha, in.expected_sha)
+  let sec: Utf8<0, 128> = if str_eq(in.observed_sha, asha) then "" else in.observed_sha end
+  let m: Utf8<0, 128> = pick3_128(in.method, in.verification_method, "byte")
+  let ts: Utf8<0, 64> = if !str_eq(in.eval_utc.trim(), "") then
+    in.eval_utc.trim()
+  else
+    if !str_eq(in.ts_utc.trim(), "") then in.ts_utc.trim() else in.created_utc.trim() end
+  end
+  let dm: Utf8<0, 64> = ascii_lower_64(in.disclosure_mode)
+  GenericVerdictOutF5 { report_kind: rk, artifact_name: an, artifact_sha256: asha, secondary_sha256: sec, method: m, timestamp_utc: ts, disclosure_mode: dm }
+end
+
+export record TestisQuorumInF5
+  project: Utf8<0, 128>
+  raw_verdict: Utf8<0, 64>
+  cur_verdict: Utf8<0, 64>
+  raw_method: Utf8<0, 128>
+  artifact_name: Utf8<0, 256>
+  request_id: Utf8<0, 256>
+  agreed_artifact_sha: Utf8<0, 128>
+  owner_sha: Utf8<0, 128>
+end
+
+export record TestisQuorumOutF5
+  report_kind: Utf8<0, 64>
+  project: Utf8<0, 128>
+  verdict: Utf8<0, 64>
+  method: Utf8<0, 128>
+  artifact_name: Utf8<0, 256>
+  artifact_sha256: Utf8<0, 128>
+  secondary_sha256: Utf8<0, 128>
+end
+
+pure fn norm_verdict_cli_64(raw: Utf8<0, 64>) -> Utf8<0, 64>
+  let v: Utf8<0, 64> = ascii_lower_64(raw)
+  if str_eq(v, "reproduced") || str_eq(v, "signed_mismatch") || str_eq(v, "unverifiable") || str_eq(v, "unavailable") || str_eq(v, "inconclusive") || str_eq(v, "stale") || str_eq(v, "expired") || str_eq(v, "revoked") then
+    v
+  else
+    ""
+  end
+end
+
+export pure fn legatus_extract_normalize_testis_quorum(in: TestisQuorumInF5) -> TestisQuorumOutF5
+  let p: Utf8<0, 128> = if str_eq(in.project, "") then "testis" else in.project end
+  let nv: Utf8<0, 64> = norm_verdict_cli_64(in.raw_verdict)
+  let v: Utf8<0, 64> = if !str_eq(nv, "") then nv else in.cur_verdict end
+  let m: Utf8<0, 128> = if !str_eq(in.raw_method, "") then in.raw_method else "byte" end
+  let an: Utf8<0, 256> = if !str_eq(in.artifact_name, "") then in.artifact_name else in.request_id end
+  let asha: Utf8<0, 128> = if !str_eq(in.agreed_artifact_sha, "") then in.agreed_artifact_sha else in.owner_sha end
+  let sec: Utf8<0, 128> = if !str_eq(in.owner_sha, "") && !str_eq(asha, "") && !str_eq(in.owner_sha, asha) then in.owner_sha else "" end
+  TestisQuorumOutF5 { report_kind: "testis/quorum-result/v1", project: p, verdict: v, method: m, artifact_name: an, artifact_sha256: asha, secondary_sha256: sec }
+end
+
+export record NectereReceiptInF5
+  project: Utf8<0, 128>
+  raw_verdict: Utf8<0, 64>
+  cur_verdict: Utf8<0, 64>
+  raw_method: Utf8<0, 128>
+  raw_policy_sha: Utf8<0, 128>
+  pol_method: Utf8<0, 128>
+  pol_policy_sha: Utf8<0, 128>
+  artifact_name: Utf8<0, 256>
+  target: Utf8<0, 256>
+  task_name: Utf8<0, 256>
+  agreed_sha: Utf8<0, 128>
+  artifact_sha: Utf8<0, 128>
+  digest: Utf8<0, 128>
+  eval_utc: Utf8<0, 64>
+  ts_utc: Utf8<0, 64>
+  created_utc: Utf8<0, 64>
+end
+
+export record NectereReceiptOutF5
+  report_kind: Utf8<0, 64>
+  project: Utf8<0, 128>
+  verdict: Utf8<0, 64>
+  method: Utf8<0, 128>
+  method_policy_sha256: Utf8<0, 128>
+  artifact_name: Utf8<0, 256>
+  artifact_sha256: Utf8<0, 128>
+  timestamp_utc: Utf8<0, 64>
+end
+
+export pure fn legatus_extract_normalize_nectere_receipt(in: NectereReceiptInF5) -> NectereReceiptOutF5
+  let p: Utf8<0, 128> = if str_eq(in.project, "") then "nectere" else in.project end
+  let nv: Utf8<0, 64> = norm_verdict_cli_64(in.raw_verdict)
+  let v: Utf8<0, 64> = if !str_eq(nv, "") then nv else in.cur_verdict end
+  let m0: Utf8<0, 128> = if !str_eq(in.raw_method, "") then in.raw_method else "byte" end
+  let m: Utf8<0, 128> = if str_eq(m0, "byte") && !str_eq(in.pol_method, "") then in.pol_method else m0 end
+  let msha: Utf8<0, 128> = if str_eq(in.raw_policy_sha, "") then in.pol_policy_sha else in.raw_policy_sha end
+  let an: Utf8<0, 256> = pick4_256(in.artifact_name, in.target, in.task_name, "")
+  let asha: Utf8<0, 128> = pick3_128(in.agreed_sha, in.artifact_sha, in.digest)
+  let ts: Utf8<0, 64> = if !str_eq(in.eval_utc, "") then in.eval_utc else if !str_eq(in.ts_utc, "") then in.ts_utc else in.created_utc end end
+  NectereReceiptOutF5 { report_kind: "nectere/reproduction-receipt/v1", project: p, verdict: v, method: m, method_policy_sha256: msha, artifact_name: an, artifact_sha256: asha, timestamp_utc: ts }
+end
+
+export record SingleVerifyInF5
+  project: Utf8<0, 128>
+  raw_verdict: Utf8<0, 64>
+  verified: Bool
+  inferred_verdict: Utf8<0, 64>
+  att_method: Utf8<0, 128>
+  top_method: Utf8<0, 128>
+  att_policy_sha: Utf8<0, 128>
+  top_policy_sha: Utf8<0, 128>
+  signer_id: Utf8<0, 128>
+  operator_id: Utf8<0, 128>
+  host_id: Utf8<0, 128>
+end
+
+export record SingleVerifyOutF5
+  report_kind: Utf8<0, 64>
+  project: Utf8<0, 128>
+  verdict: Utf8<0, 64>
+  method: Utf8<0, 128>
+  method_policy_sha256: Utf8<0, 128>
+  distinct_signers: Int64
+  distinct_operators: Int64
+  distinct_hosts: Int64
+end
+
+export pure fn legatus_extract_normalize_single_verify(in: SingleVerifyInF5) -> SingleVerifyOutF5
+  let p: Utf8<0, 128> = if str_eq(in.project, "") then "speculum" else in.project end
+  let nv: Utf8<0, 64> = norm_verdict_cli_64(in.raw_verdict)
+  let v: Utf8<0, 64> = if !str_eq(nv, "") then nv else if in.verified then "reproduced" else in.inferred_verdict end end
+  let m: Utf8<0, 128> = pick3_128(in.att_method, in.top_method, "byte")
+  let msha: Utf8<0, 128> = if !str_eq(in.att_policy_sha, "") then in.att_policy_sha else in.top_policy_sha end
+  let ds: Int64 = if !str_eq(in.signer_id, "") then 1i64 else 0i64 end
+  let do_: Int64 = if !str_eq(in.operator_id, "") then 1i64 else 0i64 end
+  let dh: Int64 = if !str_eq(in.host_id, "") then 1i64 else 0i64 end
+  SingleVerifyOutF5 { report_kind: "speculum/verify", project: p, verdict: v, method: m, method_policy_sha256: msha, distinct_signers: ds, distinct_operators: do_, distinct_hosts: dh }
+end
+
+pure fn cat128_site(a: Utf8<0, 128>, b: Utf8<0, 128>) -> Utf8<0, 128>
+  let r: Result<Utf8<0, 128>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+export pure fn legatus_site_escape_html_no_quotes(s: Utf8<0, 4096>) -> Utf8<0, 20480>
+  let n: UInt64 = s.byte_len()
+  let first_esc: UInt64 = repeat max_iters 4097 with i: UInt64 = 0u64
+    if i >= n then break n end
+    let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+    if b == 38u8 || b == 60u8 || b == 62u8 then break i end
+    continue(i + 1u64)
+  end
+  if first_esc >= n then
+    let r: Result<Utf8<0, 20480>, Unit> = s.byte_slice(0u64, n)
+    match r Ok(v) -> v Err(_) -> "" end
+  else
+    repeat max_iters 4097 with i: UInt64 = first_esc, seg_start: UInt64 = 0u64, acc: Utf8<0, 20480> = ""
+      if i >= n then
+        if seg_start < n then
+          let sr: Result<Utf8<0, 20480>, Unit> = s.byte_slice(seg_start, n)
+          let tail: Utf8<0, 20480> = match sr Ok(v) -> v Err(_) -> "" end
+          let cr: Result<Utf8<0, 20480>, Unit> = acc.concat(tail)
+          break match cr Ok(v) -> v Err(_) -> acc end
+        else
+          break acc
+        end
+      end
+      let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+      if b == 38u8 || b == 60u8 || b == 62u8 then
+        let acc1: Utf8<0, 20480> = if seg_start < i then
+          let sr: Result<Utf8<0, 20480>, Unit> = s.byte_slice(seg_start, i)
+          let span: Utf8<0, 20480> = match sr Ok(v) -> v Err(_) -> "" end
+          let cr: Result<Utf8<0, 20480>, Unit> = acc.concat(span)
+          match cr Ok(v) -> v Err(_) -> acc end
+        else
+          acc
+        end
+        let rep: Utf8<0, 8> = if b == 38u8 then "&amp;" else if b == 60u8 then "&lt;" else "&gt;" end end
+        let cr2: Result<Utf8<0, 20480>, Unit> = acc1.concat(rep)
+        continue(i + 1u64, i + 1u64, match cr2 Ok(v) -> v Err(_) -> acc1 end)
+      else
+        continue(i + 1u64, seg_start, acc)
+      end
+    end
+  end
+end
+
+export pure fn legatus_site_asset_path(page: Utf8<0, 64>, name: Utf8<0, 64>) -> Utf8<0, 128>
+  if str_eq(page, ".") then cat128_site("", name) else cat128_site(cat128_site(page, "/"), name) end
+end
+
+export pure fn legatus_site_is_within_rel(rel: Utf8<0, 4096>) -> Bool
+  !str_eq(rel, "") && !str_eq(rel, ".") && !str_eq(rel, "..") && !rel.starts_with("../") && !rel.starts_with("..\\")
+end
+
+export pure fn legatus_site_expected_canon_url(base_url: Utf8<0, 128>, page: Utf8<0, 64>) -> Utf8<0, 128>
+  if str_eq(page, ".") then base_url else cat128_site(cat128_site(base_url, page), "/") end
+end
+
+export record CompStateF5
+  artifact_name: Utf8<0, 256>
+  artifact_sha256: Utf8<0, 128>
+  secondary_sha256: Utf8<0, 128>
+  source_revision: Utf8<0, 256>
+  recipe_digest: Utf8<0, 128>
+  method: Utf8<0, 128>
+  method_policy_sha256: Utf8<0, 128>
+  timestamp_utc: Utf8<0, 64>
+  expires_at_utc: Utf8<0, 64>
+  env_summary: Utf8<0, 512>
+end
+
+export record AttFieldsInF5
+  idx: Int64
+  artifact_name: Utf8<0, 256>
+  artifact_sha256: Utf8<0, 128>
+  source_revision: Utf8<0, 256>
+  recipe_digest: Utf8<0, 128>
+  method: Utf8<0, 128>
+  method_policy_sha256: Utf8<0, 128>
+  timestamp_utc: Utf8<0, 64>
+  expires_at_utc: Utf8<0, 64>
+  isolation_domain: Utf8<0, 128>
+end
+
+export pure fn legatus_extract_merge_att_into_comp(cur: CompStateF5, att: AttFieldsInF5, is_quorum: Bool) -> CompStateF5
+  let n_env: Utf8<0, 512> = if is_quorum && !str_eq(att.isolation_domain, "") && str_eq(cur.env_summary, "") then
+    cat512("isolation=", att.isolation_domain)
+  else
+    cur.env_summary
+  end
+  let n_art: Utf8<0, 256> = if str_eq(cur.artifact_name, "") then att.artifact_name else cur.artifact_name end
+  let shas: (Utf8<0, 128>, Utf8<0, 128>) = if !is_quorum && att.idx == 0i64 && !str_eq(att.artifact_sha256, "") then
+    (att.artifact_sha256, cur.secondary_sha256)
+  else
+    if !str_eq(att.artifact_sha256, "") then
+      if str_eq(cur.artifact_sha256, "") then
+        (att.artifact_sha256, cur.secondary_sha256)
+      else
+        if !str_eq(att.artifact_sha256, cur.artifact_sha256) && str_eq(cur.secondary_sha256, "") then
+          (cur.artifact_sha256, att.artifact_sha256)
+        else
+          (cur.artifact_sha256, cur.secondary_sha256)
+        end
+      end
+    else
+      (cur.artifact_sha256, cur.secondary_sha256)
+    end
+  end
+  let n_rev: Utf8<0, 256> = if str_eq(cur.source_revision, "") then att.source_revision else cur.source_revision end
+  let n_rec: Utf8<0, 128> = if str_eq(cur.recipe_digest, "") then att.recipe_digest else cur.recipe_digest end
+  let n_meth: Utf8<0, 128> = if !is_quorum && str_eq(cur.method, "byte") && !str_eq(att.method, "") then att.method else cur.method end
+  let n_pol: Utf8<0, 128> = if !is_quorum && str_eq(cur.method_policy_sha256, "") then att.method_policy_sha256 else cur.method_policy_sha256 end
+  let n_ts: Utf8<0, 64> = if str_eq(cur.timestamp_utc, "") then att.timestamp_utc else cur.timestamp_utc end
+  let n_exp: Utf8<0, 64> = if !is_quorum && str_eq(cur.expires_at_utc, "") then att.expires_at_utc else cur.expires_at_utc end
+  CompStateF5 {
+    artifact_name: n_art,
+    artifact_sha256: shas.0,
+    secondary_sha256: shas.1,
+    source_revision: n_rev,
+    recipe_digest: n_rec,
+    method: n_meth,
+    method_policy_sha256: n_pol,
+    timestamp_utc: n_ts,
+    expires_at_utc: n_exp,
+    env_summary: n_env
+  }
+end
+
+export pure fn legatus_extract_merge_comp_mismatch(
+  cur: CompStateF5,
+  art_name: Utf8<0, 256>,
+  sha_a: Utf8<0, 128>,
+  sha_b: Utf8<0, 128>,
+  src_rev: Utf8<0, 256>,
+  rec_dig: Utf8<0, 128>
+) -> CompStateF5
+  CompStateF5 {
+    ..cur,
+    artifact_name: if str_eq(cur.artifact_name, "") then art_name else cur.artifact_name end,
+    artifact_sha256: if !str_eq(sha_a, "") && str_eq(cur.artifact_sha256, "") then sha_a else cur.artifact_sha256 end,
+    secondary_sha256: if !str_eq(sha_b, "") && str_eq(cur.secondary_sha256, "") then sha_b else cur.secondary_sha256 end,
+    source_revision: if str_eq(cur.source_revision, "") then src_rev else cur.source_revision end,
+    recipe_digest: if str_eq(cur.recipe_digest, "") then rec_dig else cur.recipe_digest end
+  }
+end
+
+export pure fn legatus_extract_finalize_comp_counts(
+  signers_len: Int64,
+  ops_len: Int64,
+  hosts_len: Int64,
+  has_ds: Bool,
+  ds_bool: Bool,
+  has_dops: Bool,
+  dops_val: Int64,
+  has_dhosts: Bool,
+  dhosts_val: Int64,
+  cur_dops: Int64,
+  cur_dhosts: Int64,
+  is_quorum: Bool
+) -> (Int64, Int64, Int64)
+  if is_quorum then
+    let ops_out: Int64 = if cur_dops == 0i64 && ops_len > 0i64 then ops_len else cur_dops end
+    let hosts_out: Int64 = if cur_dhosts == 0i64 && hosts_len > 0i64 then hosts_len else cur_dhosts end
+    (signers_len, ops_out, hosts_out)
+  else
+    let o0: Int64 = if ops_len > 0i64 then ops_len else cur_dops end
+    let h0: Int64 = if hosts_len > 0i64 then hosts_len else cur_dhosts end
+    let sig_out: Int64 = if has_ds && ds_bool then
+      if signers_len >= 2i64 then signers_len else 2i64 end
+    else
+      signers_len
+    end
+    let ops_out: Int64 = if has_dops && dops_val > o0 then dops_val else o0 end
+    let hosts_out: Int64 = if has_dhosts && dhosts_val > h0 then dhosts_val else h0 end
+    (sig_out, ops_out, hosts_out)
+  end
+end
+
+export pure fn legatus_cli_subcommand_valid(cmd: Utf8<0, 32>) -> Utf8<0, 32>
+  if str_eq(cmd, "render") || str_eq(cmd, "validate") || str_eq(cmd, "repro") || str_eq(cmd, "demo") then
+    cmd
+  else
+    if str_eq(cmd, "-h") || str_eq(cmd, "--help") || str_eq(cmd, "help") then "help" else "unknown" end
+  end
+end
+
+export pure fn legatus_cli_spec_prop_format(s: Utf8<0, 64>) -> Bool
+  (legatus_cli_check_format(s, "repro").exit_code == 0i64) == (str_eq(s, "json") || str_eq(s, "text"))
+end
+
+export pure fn legatus_cli_spec_check_all() -> Bool
+  let f1: Bool = legatus_cli_resolve_out("", "out.html", true, "render").exit_code == 0i64
+  let f2: Bool = legatus_cli_resolve_out("a.html", "b.html", true, "render").exit_code == 2i64
+  let s1: Bool = str_eq(legatus_cli_repro_self_status("error", 1i64, 0i64), "error") && str_eq(legatus_cli_repro_self_status("ok", 0i64, 1i64), "ok")
+  let c1: Bool = !str_eq(legatus_cli_format_repro_row(ReproRowInF5 { verdict_label: "REPRODUCED", display_target: "a", method: "byte", source: "x", has_quorum: true, quorum_k: 2i64, quorum_n: 3i64, independence_badge: "Ind", disclosure_badge: "" }), "")
+  let d1: Bool = str_eq(legatus_extract_route_kind(SchemaDispatchInF5 { schema: "speculum/capsule/v1", project: "speculum", has_manifest: false, manifest_schema: "", manifest_capsule_id: "", manifest_tree_sha: "", has_verified_att: false, valid_verdict: false, has_k: false, has_n: false, has_req_id: false, has_builders_or_ops: false, has_att_pair: false, has_capsule_meta: false }), "capsule")
+  let l1: Bool = legatus_extract_legacy_speculum(LegacySpeculumInF5 { artifact_name: "bin", expected_sha256: "a", observed_sha256: "b", has_repro: true, repro_bool: false, method: "", source_revision: "", recipe_digest: "", timestamp_utc: "", report_status: "attention" }).matched
+  let a1: Bool = legatus_cli_check_path_conflicts([PathCheckPairF5 { label: "-out", raw: "/tmp/A", canon: "/tmp/A", file_id: 0i64 }], [PathCheckPairF5 { label: "input", raw: "/tmp/a", canon: "/tmp/a", file_id: 0i64 }], "darwin").exit_code == 1i64 && legatus_cli_check_path_conflicts([PathCheckPairF5 { label: "-out", raw: "/tmp/A", canon: "/tmp/A", file_id: 0i64 }], [PathCheckPairF5 { label: "input", raw: "/tmp/a", canon: "/tmp/a", file_id: 0i64 }], "linux").exit_code == 0i64
+  let g1: Bool = str_eq(legatus_extract_normalize_generic(GenericVerdictInF5 { schema: "", artifact_name: "", artifact: "app", target: "", capsule_id: "", agreed_sha: "aa", artifact_sha: "", expected_sha: "", observed_sha: "bb", method: "", verification_method: "", eval_utc: "", ts_utc: "", created_utc: "", disclosure_mode: " FULL " }).disclosure_mode, "full")
+  let p1: Bool = legatus_extract_apply_policies(PolicyMergeInF5 { cur_k: 0i64, cur_n: 0i64, cur_min_ops: 0i64, cur_min_hosts: 0i64, cur_method: "byte", has_pol_k: true, pol_k: 2i64, has_pol_n: true, pol_n: 3i64, has_pol_min_ops: false, pol_min_ops: 0i64, has_pol_min_hosts: false, pol_min_hosts: 0i64, pol_method: "repro" }).quorum_k == 2i64
+  let tq1: Bool = str_eq(legatus_extract_normalize_testis_quorum(TestisQuorumInF5 { project: "", raw_verdict: "EXPIRED", cur_verdict: "", raw_method: "", artifact_name: "", request_id: "req1", agreed_artifact_sha: "aa", owner_sha: "bb" }).verdict, "expired")
+  let nr1: Bool = str_eq(legatus_extract_normalize_nectere_receipt(NectereReceiptInF5 { project: "", raw_verdict: "stale", cur_verdict: "", raw_method: "byte", raw_policy_sha: "", pol_method: "repro", pol_policy_sha: "ps", artifact_name: "", target: "", task_name: "t1", agreed_sha: "", artifact_sha: "aa", digest: "", eval_utc: "", ts_utc: "2026Z", created_utc: "" }).verdict, "stale")
+  let sv1: Bool = str_eq(legatus_extract_normalize_single_verify(SingleVerifyInF5 { project: "", raw_verdict: "revoked", verified: true, inferred_verdict: "inconclusive", att_method: "", top_method: "", att_policy_sha: "", top_policy_sha: "", signer_id: "s1", operator_id: "op1", host_id: "" }).verdict, "revoked")
+  let site1: Bool = str_eq(legatus_site_escape_html_no_quotes("catēna — isn’t <a&b>"), "catēna — isn’t &lt;a&amp;b&gt;") && legatus_site_is_within_rel("sub/index.html") && !legatus_site_is_within_rel("../secret")
+  let cmp0: CompStateF5 = CompStateF5 { artifact_name: "", artifact_sha256: "", secondary_sha256: "", source_revision: "", recipe_digest: "", method: "byte", method_policy_sha256: "", timestamp_utc: "", expires_at_utc: "", env_summary: "" }
+  let cmp1: CompStateF5 = legatus_extract_merge_att_into_comp(cmp0, AttFieldsInF5 { idx: 0i64, artifact_name: "bin", artifact_sha256: "aa", source_revision: "r1", recipe_digest: "d1", method: "repro", method_policy_sha256: "p1", timestamp_utc: "t1", expires_at_utc: "e1", isolation_domain: "" }, false)
+  let cmp2: CompStateF5 = legatus_extract_merge_comp_mismatch(cmp1, "bin2", "aa", "bb", "r2", "d2")
+  let cnts1: (Int64, Int64, Int64) = legatus_extract_finalize_comp_counts(1i64, 2i64, 2i64, true, true, false, 0i64, false, 0i64, 0i64, 0i64, false)
+  let cmp_ok: Bool = str_eq(cmp2.secondary_sha256, "bb") && str_eq(cmp2.method, "repro") && cnts1.0 == 2i64 && cnts1.1 == 2i64
+  f1 && f2 && s1 && c1 && d1 && l1 && a1 && g1 && p1 && tq1 && nr1 && sv1 && site1 && cmp_ok
+end
